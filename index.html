@@ -20,7 +20,7 @@ label{font-size:13px;opacity:.7}#msg{color:#f88;font-size:13px;min-height:16px}
 </div>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js"></script>
 <script>
-const $=id=>document.getElementById(id), cv=$('c'), ctx=cv.getContext('2d');
+const $=id=>document.getElementById(id), cv=$('c'); let ctx=cv.getContext('2d');
 const video=document.createElement('video'); video.playsInline=true; video.muted=true;
 let W,H,split=true,started=false,stream=null,audio=null;
 function resize(){const d=1;cv.width=innerWidth*d;cv.height=innerHeight*d;ctx.setTransform(d,0,0,d,0,0);W=innerWidth;H=innerHeight}
@@ -28,7 +28,7 @@ addEventListener('resize',resize);resize();
 const FONT="ui-monospace,monospace";
 const CY='#fff',MG='#aaa',YL='#fff',GN='#8f8',NEON=[CY,CY,CY,CY];
 
-const APPS=[{id:'combat',label:'COMBAT'},{id:'zoom',label:'ZOOM'},{id:'compass',label:'COMPASS'},{id:'weather',label:'WEATHER'},{id:'cal',label:'CALENDAR'},{id:'sw',label:'STOPWATCH'},{id:'calc',label:'CALC'},{id:'timer',label:'TIMER'},{id:'sys',label:'SYSTEM'},{id:'torch',label:'TORCH',act:1}];
+const APPS=[{id:'combat',label:'COMBAT'},{id:'zoom',label:'ZOOM'},{id:'compass',label:'COMPASS'},{id:'weather',label:'WEATHER'},{id:'cal',label:'CALENDAR'},{id:'sw',label:'STOPWATCH'},{id:'calc',label:'CALC'},{id:'timer',label:'TIMER'},{id:'sys',label:'SYSTEM'},{id:'torch',label:'TORCH',act:toggleTorch},{id:'rec',label:'REC',act:toggleRec}];
 let app=null,ui=true,amt=1,depth=.012,panelA=.84,tint=false,calOff=0,toastT='',toastU=0;
 const toast=t=>{toastT=t;toastU=performance.now()+2200};
 
@@ -86,7 +86,7 @@ function layout(w,h){
   if(!app){
    const cols=3,rows=4,gx=P.x+P.w*.08,gw=P.w*.84,gy=P.y+P.h*.36,gh=P.h*.56,cw=gw/cols,ch=gh/rows;
    APPS.forEach((a,i)=>{const c=i%cols,r=(i/cols)|0;
-    items.push({kind:'btn',label:a.label,color:CY,on:a.id==='torch'&&torchOn,live,x:gx+c*cw+cw*.06,y:gy+r*ch+ch*.08,w:cw*.88,h:ch*.84,fn:a.act?toggleTorch:()=>app=a.id})});
+    items.push({kind:'btn',label:a.id==='rec'&&recOn?'STOP REC':a.label,color:CY,on:(a.id==='torch'&&torchOn)||(a.id==='rec'&&recOn),live,x:gx+c*cw+cw*.06,y:gy+r*ch+ch*.08,w:cw*.88,h:ch*.84,fn:a.act||(()=>app=a.id)})});
   }else{
    const run=app==='combat'&&cb.s==='run';if(!run)B('HOME',.03,.13,.18,.1,CY,()=>app=null);
    if(app==='calc'){
@@ -182,6 +182,44 @@ function drawCombat(now){
    T('ARROWS SHOW OFF-SCREEN TARGETS',.5,.62,.035,MG);
   }
  }
+}
+
+// ---------- screen recording (one lens, 16:9, output only) ----------
+const RW=854,RH=480,rc=document.createElement('canvas');rc.width=RW;rc.height=RH;
+const rctx=rc.getContext('2d');
+let rec=null,recOn=false,recT0=0,recChunks=[];
+function toggleRec(){recOn?stopRec():startRec()}
+function startRec(){
+ if(!window.MediaRecorder||!rc.captureStream){toast('RECORDING NOT SUPPORTED');return}
+ const mt=['video/mp4;codecs=avc1','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm','video/mp4'].find(t=>MediaRecorder.isTypeSupported(t))||'';
+ try{
+  rctx.fillStyle='#000';rctx.fillRect(0,0,RW,RH);
+  rec=new MediaRecorder(rc.captureStream(30),mt?{mimeType:mt,videoBitsPerSecond:2500000}:{});
+ }catch(e){toast('REC FAILED');return}
+ recChunks=[];
+ rec.ondataavailable=e=>{if(e.data&&e.data.size)recChunks.push(e.data)};
+ rec.onstop=()=>{
+  const type=rec.mimeType||mt||'video/webm',url=URL.createObjectURL(new Blob(recChunks,{type})),a=document.createElement('a'),d=new Date();
+  a.href=url;a.download=`opticsvr-${d.getFullYear()}${p2(d.getMonth()+1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}.${type.includes('mp4')?'mp4':'webm'}`;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),6e4);toast('RECORDING SAVED');
+ };
+ rec.start(1000);recOn=true;recT0=performance.now();toast('REC STARTED');
+}
+function stopRec(){recOn=false;try{rec.stop()}catch(e){}}
+let inRec=false;
+function recFrame(now){
+ // re-render a single eye at 16:9 into the record canvas, then restore display state
+ const sv={ctx,P,items,EW,EH,hover,cx:cur.x,cy:cur.y,ax:aim.x,ay:aim.y};
+ inRec=true;ctx=rctx;EW=RW;EH=RH;
+ layout(RW,RH);
+ hover=sv.hover?items.find(i=>i.live&&i.label===sv.hover.label)||null:null;
+ if(hand&&now-lastSeen<400){
+  const a=toView(hand[4],RW,RH),b=toView(hand[8],RW,RH);cur.x=(a.x+b.x)/2;cur.y=(a.y+b.y)/2;
+  if(aim.on){aim.x=b.x;aim.y=b.y}
+ }
+ if(!aim.on){aim.x=RW/2;aim.y=RH/2}
+ drawEye(0,RW,RH,0,now);
+ inRec=false;ctx=sv.ctx;P=sv.P;items=sv.items;EW=sv.EW;EH=sv.EH;hover=sv.hover;cur.x=sv.cx;cur.y=sv.cy;aim.x=sv.ax;aim.y=sv.ay;
 }
 
 // ---------- hand input ----------
@@ -326,7 +364,9 @@ function drawEye(ex,w,h,dx,now){
  ctx.translate(dx,0);
  if(amt>.01)drawPanel(now);
  if(!ui)drawItems(true);
- drawHand(w,h,now);ctx.restore();
+ drawHand(w,h,now);
+ if(recOn&&!inRec){ctx.fillStyle='#f33';ctx.beginPath();ctx.arc(w/2-28,14,4,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.font=`11px ${FONT}`;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(fmt(now-recT0),w/2-20,14)}
+ ctx.restore();
 }
 let lastF=0;
 function frame(now){
@@ -334,6 +374,7 @@ function frame(now){
  update(now);const w=split?W/2:W;
  if(split){const dx=w*depth;drawEye(0,w,H,dx,now);drawEye(w,w,H,-dx,now);ctx.fillStyle='#000';ctx.fillRect(w-1,0,2,H)}
  else drawEye(0,w,H,0,now);
+ if(recOn)recFrame(now);
 }
 requestAnimationFrame(frame);
 
