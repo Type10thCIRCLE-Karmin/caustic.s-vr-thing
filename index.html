@@ -3,17 +3,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>HandHome VR // CYBER</title>
 <style>
-html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:'Courier New',ui-monospace,monospace;color:#00f0ff;touch-action:none}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:ui-monospace,monospace;color:#fff;touch-action:none}
 canvas{position:fixed;inset:0;width:100%;height:100%}
-#start{position:fixed;inset:0;background:#07040f;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;text-align:center;z-index:5}
-#start h1{margin:0;font-size:26px;letter-spacing:3px;color:#fcee0a;text-shadow:2px 0 #ff2bd6,-2px 0 #00f0ff}
-#start p{margin:0;max-width:480px;opacity:.85;font-size:13px;line-height:1.5;color:#c8f8ff}
-button{font:700 16px 'Courier New',monospace;letter-spacing:2px;padding:14px 30px;border:2px solid #00f0ff;border-radius:0;background:#001a22;color:#00f0ff;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px)}
-label{font-size:13px;color:#ff2bd6}#msg{color:#ff6b6b;font-size:13px;min-height:16px}
+#start{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;text-align:center;z-index:5}
+#start h1{margin:0;font-size:22px;letter-spacing:2px;font-weight:400}
+#start p{margin:0;max-width:480px;opacity:.7;font-size:13px;line-height:1.5}
+button{font:16px ui-monospace,monospace;padding:12px 28px;border:1px solid #fff;background:none;color:#fff}
+label{font-size:13px;opacity:.7}#msg{color:#f88;font-size:13px;min-height:16px}
 </style></head><body>
 <canvas id="c"></canvas>
 <div id="start">
-  <h1>// HANDHOME VR</h1>
+  <h1>HANDHOME VR</h1>
   <p>Rear camera, landscape, Cardboard. <b>Pinch</b> thumb + index to tap, or hover ~1s to auto-tap. <b>Hold a fist ~1s</b> to close / reopen the HUD. Allow camera, motion and location when asked (compass + weather).</p>
   <label><input type="checkbox" id="splitChk" checked> Cardboard split view (untick to test flat)</label>
   <button id="go">JACK IN</button><div id="msg"></div>
@@ -23,16 +23,16 @@ label{font-size:13px;color:#ff2bd6}#msg{color:#ff6b6b;font-size:13px;min-height:
 const $=id=>document.getElementById(id), cv=$('c'), ctx=cv.getContext('2d');
 const video=document.createElement('video'); video.playsInline=true; video.muted=true;
 let W,H,split=true,started=false,stream=null,audio=null;
-function resize(){const d=devicePixelRatio||1;cv.width=innerWidth*d;cv.height=innerHeight*d;ctx.setTransform(d,0,0,d,0,0);W=innerWidth;H=innerHeight}
+function resize(){const d=1;cv.width=innerWidth*d;cv.height=innerHeight*d;ctx.setTransform(d,0,0,d,0,0);W=innerWidth;H=innerHeight}
 addEventListener('resize',resize);resize();
-const FONT="'Courier New',ui-monospace,monospace";
-const CY='#00f0ff',MG='#ff2bd6',YL='#fcee0a',GN='#39ff14',NEON=[CY,MG,YL,GN];
+const FONT="ui-monospace,monospace";
+const CY='#fff',MG='#aaa',YL='#fff',GN='#8f8',NEON=[CY,CY,CY,CY];
 
 const GRID=[{id:'zoom',label:'ZOOM',emoji:'🔍'},{id:'compass',label:'COMPASS',emoji:'🧭'},{id:'weather',label:'WEATHER',emoji:'⛅'},
  {id:'cal',label:'CALENDAR',emoji:'📅'},{id:'sw',label:'STOPWATCH',emoji:'⏱️'},{id:'sys',label:'SYSTEM',emoji:'⚙️'}];
 const DOCK=[{id:'calc',label:'CALC',emoji:'🧮'},{id:'timer',label:'TIMER',emoji:'⏳'},{id:'torch',label:'TORCH',emoji:'🔦',act:1}];
 const APPS=GRID.concat(DOCK);
-let app=null,ui=true,amt=1,depth=.012,panelA=.84,tint=true,calOff=0,toastT='',toastU=0;
+let app=null,ui=true,amt=1,depth=.012,panelA=.84,tint=false,calOff=0,toastT='',toastU=0;
 const toast=t=>{toastT=t;toastU=performance.now()+2200};
 
 // ---------- app state ----------
@@ -92,7 +92,7 @@ function layout(w,h){
    const s2=Math.min(P.h*.12,P.w*.1),gap=s2*.8,tw=3*s2+2*gap;
    DOCK.forEach((a,i)=>items.push({kind:'icon',...a,color:NEON[(i+1)%4],on:a.id==='torch'&&torchOn,live,nolabel:1,x:P.x+(P.w-tw)/2+i*(s2+gap),y:P.y+P.h*.83,w:s2,h:s2,fn:a.act?toggleTorch:()=>app=a.id}));
   }else{
-   B('‹ HOME',.03,.13,.18,.1,CY,()=>app=null);
+   B('HOME',.03,.13,.18,.1,CY,()=>app=null);
    if(app==='calc'){
     const rows=[['C','','','÷'],['7','8','9','×'],['4','5','6','−'],['1','2','3','+'],['0','.','=','']];
     const gx=.3,bw=.1,bh=.105;
@@ -112,16 +112,16 @@ function layout(w,h){
     B(frozen?'LIVE':'FREEZE',.46,.82,.2,.11,YL,()=>{frozen=!frozen;if(frozen&&video.videoWidth){fc=fc||document.createElement('canvas');fc.width=video.videoWidth;fc.height=video.videoHeight;fc.getContext('2d').drawImage(video,0,0)}});
     B('TORCH',.68,.82,.18,.11,torchOn?GN:MG,toggleTorch);
    }else if(app==='weather')B('REFRESH',.38,.84,.24,.1,CY,loadWeather);
-   else if(app==='cal'){B('‹ PREV',.2,.85,.2,.09,CY,()=>calOff--);B('NEXT ›',.6,.85,.2,.09,CY,()=>calOff++)}
+   else if(app==='cal'){B('PREV',.2,.85,.2,.09,CY,()=>calOff--);B('NEXT',.6,.85,.2,.09,CY,()=>calOff++)}
    else if(app==='sys'){
     B('DEPTH −',.14,.62,.2,.1,CY,()=>depth=Math.max(0,depth-.003));B('DEPTH +',.36,.62,.2,.1,CY,()=>depth=Math.min(.04,depth+.003));
     B('OPACITY −',.14,.76,.2,.1,MG,()=>panelA=Math.max(.4,panelA-.08));B('OPACITY +',.36,.76,.2,.1,MG,()=>panelA=Math.min(1,panelA+.08));
     B(tint?'TINT: ON':'TINT: OFF',.6,.62,.26,.1,YL,()=>tint=!tint);
    }
   }
-  B('✕ CLOSE',.80,.025,.17,.085,MG,()=>setUI(false));
+  B('CLOSE',.80,.025,.17,.085,MG,()=>setUI(false));
  }
- if(!ui)items.push({kind:'btn',ob:1,label:'◈ OPEN HUD',color:CY,live:true,x:w*.5-w*.12,y:h*.84,w:w*.24,h:h*.1,fn:()=>setUI(true)});
+ if(!ui)items.push({kind:'btn',ob:1,label:'OPEN',color:CY,live:true,x:w*.5-w*.12,y:h*.84,w:w*.24,h:h*.1,fn:()=>setUI(true)});
 }
 function setUI(v){ui=v;if(v)app=null}
 
@@ -162,16 +162,16 @@ function update(now){
 }
 
 // ---------- drawing ----------
-function cp(x,y,w,h,c){ctx.beginPath();ctx.moveTo(x+c,y);ctx.lineTo(x+w,y);ctx.lineTo(x+w,y+h-c);ctx.lineTo(x+w-c,y+h);ctx.lineTo(x,y+h);ctx.lineTo(x,y+c);ctx.closePath()}
-const glow=(c,b)=>{ctx.shadowColor=c;ctx.shadowBlur=b}, noGlow=()=>{ctx.shadowBlur=0};
-function glitch(txt,x,y,main){ctx.fillStyle=MG;ctx.fillText(txt,x-2,y);ctx.fillStyle=CY;ctx.fillText(txt,x+2,y);ctx.fillStyle=main;ctx.fillText(txt,x,y)}
-const T=(s,x,y,size,col,al='center')=>{ctx.textAlign=al;ctx.textBaseline='middle';ctx.font=`700 ${P.h*size}px ${FONT}`;ctx.fillStyle=col;ctx.fillText(s,P.x+P.w*x,P.y+P.h*y)};
+function cp(x,y,w,h){ctx.beginPath();ctx.rect(x,y,w,h)}
+const glow=()=>{}, noGlow=()=>{};
+function glitch(txt,x,y,main){ctx.fillStyle=main;ctx.fillText(txt,x,y)}
+const T=(s,x,y,size,col,al='center')=>{ctx.textAlign=al;ctx.textBaseline='middle';ctx.font=`${P.h*size}px ${FONT}`;ctx.fillStyle=col;ctx.fillText(s,P.x+P.w*x,P.y+P.h*y)};
 const p2=n=>String(n).padStart(2,'0');
 function fmt(ms,cs){const s=Math.floor(ms/1000);return p2(Math.floor(s/60))+':'+p2(s%60)+(cs?'.'+p2(Math.floor(ms/10)%100):'')}
 
 function drawApp(now,t,hh,mm){
  const a=APPS.find(x=>x.id===app);
- ctx.textAlign='center';ctx.font=`700 ${P.h*.06}px ${FONT}`;glitch(`${a.emoji} ${a.label}`,P.x+P.w/2,P.y+P.h*.2,'#fff');
+ ctx.textAlign='center';ctx.font=`${P.h*.06}px ${FONT}`;glitch(a.label,P.x+P.w/2,P.y+P.h*.2,'#fff');
  if(app==='calc'){
   cp(P.x+P.w*.3,P.y+P.h*.24,P.w*.4,P.h*.09,8);ctx.fillStyle='rgba(0,240,255,.08)';ctx.fill();ctx.strokeStyle=CY;ctx.lineWidth=1.5;ctx.stroke();
   T(calc.d.slice(0,11),.69,.285,.065,GN,'right');
@@ -194,7 +194,7 @@ function drawApp(now,t,hh,mm){
   const pt=(deg,r)=>{const g=(deg-hShow)*Math.PI/180;return[P.x+P.w*cx+P.h*r*Math.sin(g),P.y+P.h*cy-P.h*r*Math.cos(g)]};
   ctx.strokeStyle=CY;ctx.lineWidth=2;ctx.beginPath();
   for(let d=0;d<360;d+=15){const a1=pt(d,R),a2=pt(d,R-(d%90?.025:.05));ctx.moveTo(a1[0],a1[1]);ctx.lineTo(a2[0],a2[1])}ctx.stroke();
-  ctx.font=`700 ${P.h*.05}px ${FONT}`;ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.font=`${P.h*.05}px ${FONT}`;ctx.textAlign='center';ctx.textBaseline='middle';
   [['N',0,MG],['E',90,CY],['S',180,CY],['W',270,CY]].forEach(([s,d,c])=>{const q=pt(d,R+.045);ctx.fillStyle=c;ctx.fillText(s,q[0],q[1])});
   ctx.fillStyle=YL;ctx.beginPath();const tx=P.x+P.w*cx,ty=P.y+P.h*(cy-R-.085);ctx.moveTo(tx,ty+P.h*.03);ctx.lineTo(tx-P.h*.02,ty-P.h*.01);ctx.lineTo(tx+P.h*.02,ty-P.h*.01);ctx.fill();
   const card=['N','NE','E','SE','S','SW','W','NW'][Math.round(hShow/45)%8];
@@ -222,59 +222,39 @@ function drawApp(now,t,hh,mm){
  }
 }
 function drawPanel(now){
- ctx.save();
- const cx=P.x+P.w/2,cy=P.y+P.h/2,sc=.92+.08*amt,c=Math.min(P.w,P.h)*.05;
- ctx.globalAlpha=Math.min(1,amt);ctx.translate(cx,cy);ctx.scale(sc,sc);ctx.translate(-cx,-cy);
- cp(P.x,P.y,P.w,P.h,c);ctx.fillStyle=`rgba(6,4,18,${panelA})`;ctx.fill();
- ctx.save();cp(P.x,P.y,P.w,P.h,c);ctx.clip();
- ctx.strokeStyle='rgba(0,240,255,.07)';ctx.lineWidth=1;ctx.beginPath();
- for(let x=P.x;x<P.x+P.w;x+=P.w/24){ctx.moveTo(x,P.y);ctx.lineTo(x,P.y+P.h)}
- for(let y=P.y;y<P.y+P.h;y+=P.w/24){ctx.moveTo(P.x,y);ctx.lineTo(P.x+P.w,y)}ctx.stroke();
- ctx.fillStyle='rgba(0,0,0,.28)';for(let y=P.y+((now/40)%4);y<P.y+P.h;y+=4)ctx.fillRect(P.x,y,P.w,1.5);
- ctx.restore();
- glow(CY,12);cp(P.x,P.y,P.w,P.h,c);ctx.strokeStyle=CY;ctx.lineWidth=2;ctx.stroke();noGlow();
- ctx.fillStyle=MG;ctx.fillRect(P.x+c+4,P.y-1,P.w*.12,3);ctx.fillRect(P.x+P.w-P.w*.12-c,P.y+P.h-2,P.w*.12,3);
+ ctx.globalAlpha=Math.min(1,amt);
+ ctx.fillStyle=`rgba(0,0,0,${panelA})`;ctx.fillRect(P.x,P.y,P.w,P.h);
+ ctx.strokeStyle='#555';ctx.lineWidth=1;ctx.strokeRect(P.x,P.y,P.w,P.h);
  const t=new Date(),hh=p2(t.getHours()),mm=p2(t.getMinutes());
- T(`${hh}:${mm}`,.03,.065,.04,CY,'left');
- T(`${navigator.onLine?'ONLINE':'OFFLINE'}  BAT ${bat?Math.round(bat.level*100)+'%'+(bat.charging?'⚡':''):'--'}`,.78,.065,.032,YL,'right');
- ctx.strokeStyle='rgba(0,240,255,.4)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(P.x+P.w*.02,P.y+P.h*.12);ctx.lineTo(P.x+P.w*.98,P.y+P.h*.12);ctx.stroke();
+ T(`${hh}:${mm}`,.03,.065,.04,MG,'left');
+ T(`BAT ${bat?Math.round(bat.level*100)+'%'+(bat.charging?'+':''):'--'}`,.78,.065,.032,MG,'right');
  if(!app){
-  ctx.textAlign='center';ctx.font=`700 ${P.h*.13}px ${FONT}`;glitch(`${hh}:${mm}`,P.x+P.w/2,P.y+P.h*.22,YL);
+  ctx.textAlign='center';ctx.font=`${P.h*.13}px ${FONT}`;ctx.fillStyle='#fff';ctx.fillText(`${hh}:${mm}`,P.x+P.w/2,P.y+P.h*.22);
   T(t.toLocaleDateString('en',{weekday:'long',month:'short',day:'numeric'}).toUpperCase(),.5,.3,.035,MG);
  }else drawApp(now,t,hh,mm);
  if(now<toastU)T(toastT,.5,.145,.032,GN);
  drawItems(false);
- ctx.restore();
+ ctx.globalAlpha=1;
 }
 function drawItems(onlyOb){
+ ctx.textAlign='center';ctx.textBaseline='middle';
  for(const it of items){
   if(onlyOb!==!!it.ob)continue;
-  const hov=it===hover,sc=hov?1.12:1,cx=it.x+it.w/2,cy=it.y+it.h/2,c=Math.min(it.w,it.h)*.2;
-  ctx.save();ctx.translate(cx,cy);ctx.scale(sc,sc);ctx.translate(-cx,-cy);
-  cp(it.x,it.y,it.w,it.h,c);
-  ctx.fillStyle=hov?(pinch?it.color:'rgba(255,255,255,.12)'):it.on?'rgba(57,255,20,.25)':'rgba(5,5,16,.88)';ctx.fill();
-  glow(it.on?GN:it.color,hov?18:7);ctx.strokeStyle=it.on?GN:it.color;ctx.lineWidth=hov?3:1.8;ctx.stroke();noGlow();
-  ctx.textAlign='center';ctx.textBaseline='middle';
-  if(it.kind==='icon'){
-   ctx.font=`${it.w*.5}px ${FONT}`;ctx.fillStyle='#fff';ctx.fillText(it.emoji,cx,cy+2);
-   if(!it.nolabel){ctx.font=`700 ${Math.max(10,it.w*.19)}px ${FONT}`;ctx.fillStyle=it.color;ctx.fillText(it.label,cx,it.y+it.h+it.w*.2)}
-  }else{
-   let fs=Math.min(it.h*.45,24);ctx.font=`700 ${fs}px ${FONT}`;
-   while(ctx.measureText(it.label).width>it.w*.9&&fs>7){fs-=1;ctx.font=`700 ${fs}px ${FONT}`}
-   ctx.fillStyle=hov&&pinch?'#000':it.color;ctx.fillText(it.label,cx,cy)}
-  ctx.restore();
+  const hov=it===hover,cx=it.x+it.w/2,cy=it.y+it.h/2,col=it.on?GN:it.color;
+  if(hov&&pinch){ctx.fillStyle='#fff';ctx.fillRect(it.x,it.y,it.w,it.h)}
+  else if(hov){ctx.fillStyle='rgba(255,255,255,.2)';ctx.fillRect(it.x,it.y,it.w,it.h)}
+  ctx.strokeStyle=col;ctx.lineWidth=hov?2:1;ctx.strokeRect(it.x,it.y,it.w,it.h);
+  let fs=it.kind==='icon'?Math.max(9,it.w*.16):Math.min(it.h*.45,22);ctx.font=`${fs}px ${FONT}`;
+  while(ctx.measureText(it.label).width>it.w*.9&&fs>7){fs-=1;ctx.font=`${fs}px ${FONT}`}
+  ctx.fillStyle=hov&&pinch?'#000':col;ctx.fillText(it.label,cx,cy);
  }
 }
 function drawHand(w,h,now){
  if(!(hand&&now-lastSeen<400))return;
- ctx.strokeStyle='rgba(0,240,255,.7)';ctx.lineWidth=2;glow(CY,6);
- for(const b of BONES){ctx.beginPath();b.forEach((i,k)=>{const p=toView(hand[i],w,h);k?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y)});ctx.stroke()}
- noGlow();ctx.fillStyle=MG;
- for(let i=0;i<21;i++){const p=toView(hand[i],w,h);ctx.fillRect(p.x-2,p.y-2,4,4)}
- const r=pinch?8:14,col=pinch?GN:YL;glow(col,10);ctx.strokeStyle=col;ctx.lineWidth=3;
- ctx.beginPath();ctx.moveTo(cur.x,cur.y-r);ctx.lineTo(cur.x+r,cur.y);ctx.lineTo(cur.x,cur.y+r);ctx.lineTo(cur.x-r,cur.y);ctx.closePath();ctx.stroke();noGlow();
- if(hover&&!pinch){const p=Math.min(1,(now-dwellStart)/1100);ctx.beginPath();ctx.arc(cur.x,cur.y,24,-Math.PI/2,-Math.PI/2+p*Math.PI*2);ctx.strokeStyle=MG;ctx.lineWidth=4;ctx.stroke()}
- if(fistStart){const p=Math.min(1,(now-fistStart)/1000);ctx.beginPath();ctx.arc(cur.x,cur.y,34,-Math.PI/2,-Math.PI/2+p*Math.PI*2);ctx.strokeStyle=YL;ctx.lineWidth=5;ctx.stroke()}
+ const r=pinch?6:10;ctx.strokeStyle=pinch?GN:'#fff';ctx.lineWidth=2;
+ ctx.beginPath();ctx.arc(cur.x,cur.y,r,0,7);ctx.stroke();
+ if(hover&&!pinch){const p=Math.min(1,(now-dwellStart)/1100);ctx.beginPath();ctx.arc(cur.x,cur.y,18,-Math.PI/2,-Math.PI/2+p*Math.PI*2);ctx.strokeStyle=MG;ctx.stroke()}
+ if(fistStart){const p=Math.min(1,(now-fistStart)/1000);ctx.beginPath();ctx.arc(cur.x,cur.y,26,-Math.PI/2,-Math.PI/2+p*Math.PI*2);ctx.strokeStyle='#fff';ctx.stroke()}
 }
 function drawEye(ex,w,h,dx,now){
  ctx.save();ctx.beginPath();ctx.rect(ex,0,w,h);ctx.clip();ctx.translate(ex,0);
@@ -286,8 +266,9 @@ function drawEye(ex,w,h,dx,now){
  if(!ui)drawItems(true);
  drawHand(w,h,now);ctx.restore();
 }
+let lastF=0;
 function frame(now){
- requestAnimationFrame(frame);if(!started)return;
+ requestAnimationFrame(frame);if(!started||now-lastF<30)return;lastF=now;
  update(now);const w=split?W/2:W;
  if(split){const dx=w*depth;drawEye(0,w,H,dx,now);drawEye(w,w,H,-dx,now);ctx.fillStyle='#000';ctx.fillRect(w-1,0,2,H)}
  else drawEye(0,w,H,0,now);
@@ -298,7 +279,7 @@ requestAnimationFrame(frame);
 let hands,busy=false;
 async function detectLoop(){
  if(video.readyState>=2&&!busy){busy=true;try{await hands.send({image:video})}catch(e){}busy=false}
- setTimeout(detectLoop,0);
+ setTimeout(detectLoop,40);
 }
 $('go').onclick=async()=>{
  $('msg').textContent='';split=$('splitChk').checked;
@@ -308,7 +289,7 @@ $('go').onclick=async()=>{
   stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:640},height:{ideal:480}},audio:false});
   video.srcObject=stream;await video.play();
   hands=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}`});
-  hands.setOptions({maxNumHands:1,modelComplexity:1,minDetectionConfidence:.6,minTrackingConfidence:.5});
+  hands.setOptions({maxNumHands:1,modelComplexity:0,minDetectionConfidence:.6,minTrackingConfidence:.5});
   hands.onResults(onResults);
   $('go').textContent='LOADING HAND MODEL…';await hands.initialize();
   try{await document.documentElement.requestFullscreen();await screen.orientation.lock('landscape')}catch(e){}
