@@ -51,7 +51,7 @@ const FONT="ui-monospace,monospace";
 const CY='#fff',MG='#aaa',YL='#fff',GN='#8f8',NEON=[CY,CY,CY,CY];
 
 const APPS=[{id:'combat',label:'COMBAT'},{id:'calls',label:'CALLS'},{id:'companion',label:'COMPANION'},{id:'zoom',label:'ZOOM'},{id:'compass',label:'COMPASS'},{id:'weather',label:'WEATHER'},{id:'cal',label:'CALENDAR'},{id:'sw',label:'STOPWATCH'},{id:'calc',label:'CALC'},{id:'timer',label:'TIMER'},{id:'sys',label:'SYSTEM'},{id:'torch',label:'TORCH',act:toggleTorch},{id:'rec',label:'REC',act:toggleRec}];
-let app=null,ui=true,amt=1,depth=.012,panelA=.84,tint=false,calOff=0,toastT='',toastU=0;
+let uiBack=.012,uiScale=.55,uiSide=1,cfade=1,app=null,ui=true,amt=1,depth=0,panelA=.84,tint=false,calOff=0,toastT='',toastU=0;
 const toast=t=>{toastT=t;toastU=performance.now()+2200};
 
 // ---------- app state ----------
@@ -101,9 +101,9 @@ if(navigator.getBattery)navigator.getBattery().then(b=>{bat=b}).catch(()=>{});
 // ---------- layout ----------
 let items=[],P={};
 function layout(w,h){
- P={x:w*.07,y:h*.08,w:w*.86,h:h*.84};items=[];
+ P={w:w*.7*uiScale,h:h*.84*uiScale};P.x=uiSide===0?w*.03:uiSide===1?(w-P.w)/2:w*.97-P.w;P.y=h*.94-P.h;items=[];   // compact panel, bottom corner (UI SIZE / UI SIDE in SYSTEM)
  const live=ui;
- const B=(label,x,y,bw,bh,color,fn)=>items.push({kind:'btn',label,color,live,x:P.x+P.w*x,y:P.y+P.h*y,w:P.w*bw,h:P.h*bh,fn});
+ const B=(label,x,y,bw,bh,color,fn)=>items.push({kind:'btn',label,color,live,bg:app==='companion',x:P.x+P.w*x,y:P.y+P.h*y,w:P.w*bw,h:P.h*bh,fn});
  if(ui||amt>.01){
   if(!app){
    const cols=3,rows=Math.ceil(APPS.length/cols),gx=P.x+P.w*.08,gw=P.w*.84,gy=P.y+P.h*.36,gh=P.h*.56,cw=gw/cols,ch=gh/rows;
@@ -117,13 +117,14 @@ function layout(w,h){
     rows.forEach((r,ri)=>r.forEach((k,ci)=>{if(k)B(k,gx+ci*bw,.36+ri*(bh+.006),bw-.006,bh,'+−×÷='.includes(k)?MG:CY,()=>press(k))}));
    }else if(app==='combat'){if(run)B('END',.8,.025,.17,.085,MG,()=>cb.s='done');else B(cb.s==='done'?'AGAIN':'START',.38,.76,.24,.12,GN,startCombat)}
    else if(app==='companion'){
-    B(comp.on?'DISMISS':'SUMMON',.17,.4,.3,.11,comp.on?MG:GN,compToggle);B('COME HERE',.53,.4,.3,.11,CY,()=>compCmd('come'));
-    B('WANDER',.12,.53,.22,.1,comp.mode==='wander'?GN:CY,()=>compCmd('wander'));B('STAY',.39,.53,.22,.1,comp.mode==='stay'?GN:CY,()=>compCmd('stay'));B('STOMP',.66,.53,.22,.1,comp.mode==='stomp'?GN:CY,()=>compCmd('stomp'));
-    B('HIGHER',.12,.65,.22,.09,CY,()=>comp.base=Math.min(COMP.maxH,comp.base+.2));
-    B('LOWER',.39,.65,.22,.09,CY,()=>comp.base=Math.max(COMP.minH,comp.base-.2));
-    B('STAND',.66,.65,.22,.09,YL,()=>{comp.base=0;mo.y=0;mo.v=0});
-    B(comp.sd>0?'DIR: AUTO':'DIR: FLIPPED',.17,.76,.3,.09,comp.sd>0?CY:MG,()=>comp.sd*=-1);
-    B(comp.auto?'AUTO HEIGHT: ON':'AUTO HEIGHT: OFF',.53,.76,.3,.09,comp.auto?GN:MG,()=>comp.auto=!comp.auto);
+    const y0=.6,rh=.082,g=.09;
+    B(comp.on?'DISMISS':'SUMMON',.12,y0,.22,rh,comp.on?MG:GN,compToggle);B('COME HERE',.39,y0,.22,rh,CY,()=>compCmd('come'));B(comp.cud?'STOP CUDDLE':'CUDDLE',.66,y0,.22,rh,comp.cud?MG:CY,compCuddle);
+    B('WANDER',.12,y0+g,.22,rh,comp.mode==='wander'?GN:CY,()=>compCmd('wander'));B('STAY',.39,y0+g,.22,rh,comp.mode==='stay'?GN:CY,()=>compCmd('stay'));B('STOMP',.66,y0+g,.22,rh,comp.mode==='stomp'?GN:CY,()=>compCmd('stomp'));
+    B('HIGHER',.12,y0+2*g,.22,rh,CY,()=>compHeight(1));
+    B('LOWER',.39,y0+2*g,.22,rh,CY,()=>compHeight(-1));
+    B(comp.cud?'RESET':'STAND',.66,y0+2*g,.22,rh,YL,()=>{if(comp.cud)comp.cb=COMP.cuddle.eye;else comp.base=0;mo.y=0;mo.v=0});
+    B(comp.sd>0?'DIR: AUTO':'DIR: FLIPPED',.17,y0+3*g,.3,rh,comp.sd>0?CY:MG,()=>comp.sd*=-1);
+    B(comp.auto?'AUTO HEIGHT: ON':'AUTO HEIGHT: OFF',.53,y0+3*g,.3,rh,comp.auto?GN:MG,()=>comp.auto=!comp.auto);
    }
    else if(app==='calls'){B('COPY LINK',.17,.64,.3,.11,CY,copyLink);B('NEW LINK',.53,.64,.3,.11,MG,newLink)}
    else if(app==='timer'){
@@ -143,15 +144,19 @@ function layout(w,h){
    }else if(app==='weather')B('REFRESH',.38,.84,.24,.1,CY,loadWeather);
    else if(app==='cal'){B('PREV',.2,.85,.2,.09,CY,()=>calOff--);B('NEXT',.6,.85,.2,.09,CY,()=>calOff++)}
    else if(app==='sys'){
-    B('DEPTH −',.14,.62,.2,.1,CY,()=>depth=Math.max(0,depth-.003));B('DEPTH +',.36,.62,.2,.1,CY,()=>depth=Math.min(.04,depth+.003));
-    B('OPACITY −',.14,.76,.2,.1,MG,()=>panelA=Math.max(.4,panelA-.08));B('OPACITY +',.36,.76,.2,.1,MG,()=>panelA=Math.min(1,panelA+.08));
-    B(tint?'TINT: ON':'TINT: OFF',.6,.62,.26,.1,YL,()=>tint=!tint);
+    B('DEPTH −',.08,.54,.2,.09,CY,()=>depth=Math.max(-.02,depth-.003));B('DEPTH +',.3,.54,.2,.09,CY,()=>depth=Math.min(.04,depth+.003));
+    B(tint?'TINT: ON':'TINT: OFF',.55,.54,.3,.09,YL,()=>tint=!tint);
+    B('UI DEPTH −',.08,.65,.2,.09,CY,()=>uiBack=Math.max(-.01,uiBack-.004));B('UI DEPTH +',.3,.65,.2,.09,CY,()=>uiBack=Math.min(.04,uiBack+.004));
+    B('UI SIDE: '+['LEFT','CENTER','RIGHT'][uiSide],.55,.65,.3,.09,CY,()=>uiSide=(uiSide+1)%3);
+    B('OPACITY −',.08,.76,.2,.09,MG,()=>panelA=Math.max(.4,panelA-.08));B('OPACITY +',.3,.76,.2,.09,MG,()=>panelA=Math.min(1,panelA+.08));
+    B('RESET SAVED',.55,.76,.3,.09,MG,resetSettings);
+    B('UI SIZE −',.08,.87,.2,.09,CY,()=>uiScale=Math.max(.4,Math.round((uiScale-.05)*100)/100));B('UI SIZE +',.3,.87,.2,.09,CY,()=>uiScale=Math.min(1,Math.round((uiScale+.05)*100)/100));
    }
   }
   if(!(app==='combat'&&cb.s==='run'))B('CLOSE',.80,.025,.17,.085,MG,()=>setUI(false));
  }
- if(!ui)items.push({kind:'btn',ob:1,label:'OPEN',color:CY,live:true,x:w*.5-w*.12,y:h*.84,w:w*.24,h:h*.1,fn:()=>setUI(true)});
- BN={x:w*.08,y:26,w:w*.84,h:Math.max(72,h*.2)};
+ if(!ui)items.push({kind:'btn',ob:1,label:'OPEN',color:CY,live:true,x:w*.5-w*.08,y:h*.9,w:w*.16,h:h*.07,fn:()=>setUI(true)});
+ BN={x:w*.25,y:10,w:w*.5,h:Math.max(56,h*.15)};
  if(call.s!=='idle'){
   const bx=BN.x+BN.w*.05,bw=BN.w*.43,bx2=BN.x+BN.w*.52,by=BN.y+BN.h*.5,bh=BN.h*.4;
   const mk=(label,x,color,fn,ww=bw)=>({kind:'btn',bn:1,label,color,live:true,x,y:by,w:ww,h:bh,fn}),w3=BN.w*.28;
@@ -245,7 +250,7 @@ function drawBanner(w,h,now){
  ctx.fillText(call.s==='ring'?`INCOMING: ${call.name}`:`${call.name}   ${fmt(now-call.t0)}`,BN.x+BN.w/2,BN.y+BN.h*.25);
  drawItems(false,true);
  if(call.s==='live'&&call.rv&&rv.readyState>=2&&rv.videoWidth){
-  const rw=w*.3,rh=rw*rv.videoHeight/rv.videoWidth,x=BN.x+BN.w-rw,y=BN.y+BN.h+8;
+  const rw=w*.2,rh=rw*rv.videoHeight/rv.videoWidth,x=BN.x+BN.w-rw,y=BN.y+BN.h+8;
   ctx.drawImage(rv,x,y,rw,rh);ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.strokeRect(x,y,rw,rh);
  }
 }
@@ -353,10 +358,31 @@ function recFrame(now){
 
 // ---------- companion (three.js, loaded only when summoned) ----------
 // Put your model next to index.html as companion.glb. Tweak these if she looks too big/small, faces backwards, or drifts against the room.
-const COMP={url:'companion.glb',height:1.7,flip:false,hfov:60,eye:1.5,stride:2.2,minH:-1.4,maxH:1.5,minDist:.3,look:1,walkV:.65,stompDist:.9,dissolve:[.25,.85,1]};   // dissolve = colour of the glowing edge while she appears / disappears
+const COMP={url:'companion.glb',height:1.7,flip:false,hfov:60,eye:1.5,stride:2.2,minH:-1.4,maxH:1.5,minDist:.3,look:1,walkV:.65,stompDist:.9,dissolve:[.25,.85,1],cuddle:{eye:.45,min:.15,max:1.6,step:.1,back:.12}};   // cuddle: eye = default height above her back (m), min/max = HIGHER/LOWER range, step = per press, back = how far toward her hips you hover from mid-back   // dissolve = colour of the glowing edge while she appears / disappears
 
 const comp={on:false,st:'',T:null,real:false,mode:'wander',views:{},pos:{x:0,z:-2.5},yaw:0,tgt:null,wait:0,moving:false,faceUntil:0,actUntil:0,say:'',sayUntil:0,gaze:0,cool:0,last:0,tm:0,acts:{},playing:null,mixer:null,ph:null,
- cx:0,cz:0,tx:0,tz:0,sd:1,base:0,dy:0,auto:true,raw:0,contact:0,gs:null,gt:0,scool:{},act:'wave',bn:null,pw:0,pk:null,pb:null,ly:0,lp:0,_e:null,_q:null,vx:0,vz:0,hv:0,v:0,yv:0,mv:false,nearF:false,stomp:0,dis:1,dying:false,U:null,sh:null};
+ cx:0,cz:0,tx:0,tz:0,sd:1,base:0,dy:0,auto:true,raw:0,contact:0,gs:null,gt:0,scool:{},act:'wave',bn:null,pw:0,pk:null,pb:null,ly:0,lp:0,_e:null,_q:null,vx:0,vz:0,hv:0,v:0,yv:0,mv:false,nearF:false,stomp:0,dis:1,dying:false,U:null,sh:null,cud:0,cb:.45,cax:0,caz:0,topY:.3,swap:null,model:null,my0:0};
+
+// ---------- saved settings (this browser only: localStorage) ----------
+const SKEY='ovr-settings3',OLDKEYS=['ovr-settings2','ovr-settings'],DEF={depth:0,uiBack:.012,panelA:.84,tint:false,zoom:2,uiScale:.55,uiSide:1,split:true,sd:1,auto:true,base:0,cb:COMP.cuddle.eye,mode:'wander'};
+const num=(v,lo,hi,d)=>typeof v==='number'&&isFinite(v)?Math.max(lo,Math.min(hi,v)):d;
+function applySettings(o){
+ depth=num(o.depth,-.02,.04,DEF.depth);panelA=num(o.panelA,.4,1,DEF.panelA);tint=!!o.tint;zoom=num(o.zoom,1,8,DEF.zoom);
+ uiBack=num(o.uiBack,-.01,.04,DEF.uiBack);uiScale=num(o.uiScale,.4,1,DEF.uiScale);uiSide=[0,1,2].includes(o.uiSide)?o.uiSide:DEF.uiSide;split=o.split!==false;
+ comp.sd=o.sd===-1?-1:1;comp.auto=o.auto!==false;comp.base=num(o.base,COMP.minH,COMP.maxH,0);comp.cb=num(o.cb,COMP.cuddle.min,COMP.cuddle.max,DEF.cb);comp.mode=o.mode==='stay'?'stay':'wander';
+ const c=$('splitChk');if(c)c.checked=split;
+}
+let _sv='',_svT=0;
+function saveSettings(now,force){
+ if(!force&&now<_svT)return;_svT=now+1000;
+ const j=JSON.stringify({depth,uiBack,panelA,tint,zoom,uiScale,uiSide,split,sd:comp.sd,auto:comp.auto,base:comp.base,cb:comp.cb,mode:comp.mode==='stay'?'stay':'wander'});
+ if(j!==_sv){_sv=j;try{localStorage.setItem(SKEY,j)}catch(e){}}
+}
+function resetSettings(){applySettings(DEF);toast('SETTINGS RESET')}
+try{const j=localStorage.getItem(SKEY);if(j){applySettings(JSON.parse(j));_sv=j}
+ else for(const k of OLDKEYS){const o=localStorage.getItem(k);if(o){const q=JSON.parse(o);q.depth=DEF.depth;q.uiSide=DEF.uiSide;q.uiScale=DEF.uiScale;applySettings(q);break}}}catch(e){}   // older saves keep your other settings but get the new, smaller UI layout
+addEventListener('pagehide',()=>{if(started)saveSettings(0,true)});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&started)saveSettings(0,true)});
 // body spots: look at one for ~1 s (or pinch it) and she reacts. Bones come from the .glb (names below); placeholder uses height fractions f.
 // r = spot radius in metres, dwell = seconds of gaze needed, act = wave | giggle | shy | happy. Edit lines freely.
 const SPOTS=[
@@ -385,7 +411,7 @@ function compPoseApply(dt,acting){
  const dist=Math.hypot(comp.cx-p.x,comp.cz-p.z),elev=Math.atan2(COMP.eye+comp.dy-COMP.height*.93,Math.max(.3,dist)),k=Math.min(1,dt*5);
  const fw=Math.max(0,Math.min(1,(2.2-Math.abs(a))/.6)),fd=Math.min(1,dist/.6);comp.ly+=(Math.max(-1,Math.min(1,a))*.75*fw*fd*COMP.look-comp.ly)*k;
  comp.lp+=(Math.max(-.45,Math.min(.45,-elev))*COMP.look-comp.lp)*k;
- const d={},add=(n,x,y,z)=>{const e=d[n]||(d[n]=[0,0,0]);e[0]+=x;e[1]+=y;e[2]+=z},lk=1-comp.pw,w=comp.pw;
+ const d={},add=(n,x,y,z)=>{const e=d[n]||(d[n]=[0,0,0]);e[0]+=x;e[1]+=y;e[2]+=z},lk=comp.cud?0:1-comp.pw,w=comp.pw;
  add('Head',comp.lp*.6*lk,comp.ly*.6*lk,0);add('Neck',comp.lp*.4*lk,comp.ly*.4*lk,0);
  const P=comp.acts[comp.pk]?null:POSE[comp.pk];   // real clip for this reaction -> no procedural pose on top
  if(P&&w>.01){for(const n in P)add(n,P[n][0]*w,P[n][1]*w,P[n][2]*w);
@@ -500,11 +526,11 @@ async function compInit(){
   const box=new T.Box3().setFromObject(model,true),sz=box.getSize(new T.Vector3());comp.raw=sz.y;
   model.scale.multiplyScalar(COMP.height/(sz.y||1));model.updateMatrixWorld(true);
   box.setFromObject(model,true);const c=box.getCenter(new T.Vector3());
-  model.position.x-=c.x;model.position.y-=box.min.y;model.position.z-=c.z;
+  model.position.x-=c.x;model.position.y-=box.min.y;model.position.z-=c.z;comp.model=model;comp.my0=model.position.y;
   if(clips.length){
    comp.mixer=new T.AnimationMixer(model);const pick=re=>clips.find(k=>re.test(k.name)),mk=k=>k?comp.mixer.clipAction(k):null;
    comp.acts={idle:mk(pick(/idle|stand|breath|rest/i)||clips[0]),walk:mk(pick(/walk|run|move/i)),wave:mk(pick(/wave|hello|greet/i)),
-    giggle:mk(pick(/giggle|laugh/i)),shy:mk(pick(/shy|embarrass|blush/i)),happy:mk(pick(/happy|cheer|joy|celebrat/i)),stomp:mk(pick(/stomp$/i)),stompLoop:mk(pick(/stomp.*(loop|grind)|grind/i))};
+    giggle:mk(pick(/giggle|laugh/i)),shy:mk(pick(/shy|embarrass|blush/i)),happy:mk(pick(/happy|cheer|joy|celebrat/i)),stomp:mk(pick(/stomp$/i)),stompLoop:mk(pick(/stomp.*(loop|grind)|grind/i)),prone:mk(pick(/prone|lounge|cuddle/i))};
    comp.mixer.addEventListener('finished',e=>{if(comp.stomp===2&&e.action===comp.acts.stomp)comp.stomp=comp.acts.stompLoop?3:0});   // missing clips stay null -> the procedural pose below is used instead
   }
   if(comp.real){comp.bn={};for(const q of SPOTS){const b=model.getObjectByName(q.bone);if(b)comp.bn[q.id]=b}
@@ -515,18 +541,57 @@ async function compInit(){
 }
 function compPlay(n){
  const a=comp.acts[n]||comp.acts.idle;if(!a||comp.playing===a)return;
- const T=comp.T,one=n!=='idle'&&n!=='walk'&&n!=='stompLoop';
+ const T=comp.T,one=n!=='idle'&&n!=='walk'&&n!=='stompLoop'&&n!=='prone';
  a.reset();a.setLoop(one?T.LoopOnce:T.LoopRepeat,Infinity);a.clampWhenFinished=one;a.setEffectiveTimeScale(1);a.setEffectiveWeight(1);
  if(comp.playing)comp.playing.crossFadeTo(a,one?.3:.4,false);else a.fadeIn(.3);
  a.play();comp.playing=a;
 }
 function compToggle(){
- if(comp.on){comp.dying=!comp.dying;return}   // dissolve out; compFrame switches her off when it finishes
+ if(comp.on){comp.dying=comp.swap?true:!comp.dying;comp.swap=null;return}   // dissolve out; compFrame switches her off when it finishes
  compInit().then(ok=>{if(ok){
-  comp.cx=comp.tx=0;comp.cz=comp.tz=0;comp.base=0;comp.dy=0;mo.y=0;mo.v=0;comp.vx=comp.vz=comp.hv=comp.v=comp.yv=0;comp.nearF=false;comp.mv=false;mo.dr=0;mo.df=1;mo.streak=0;
-  const h=hShow*Math.PI/180;comp.pos={x:2.5*Math.sin(h),z:-2.5*Math.cos(h)};comp.tgt=null;comp.wait=1;comp.last=0;comp.dis=1;comp.dying=false;comp.stomp=0;comp.on=true}});
+  comp.cx=comp.tx=0;comp.cz=comp.tz=0;comp.dy=0;mo.y=0;mo.v=0;comp.vx=comp.vz=comp.hv=comp.v=comp.yv=0;comp.nearF=false;comp.mv=false;mo.dr=0;mo.df=1;mo.streak=0;
+  const h=hShow*Math.PI/180;comp.pos={x:2.5*Math.sin(h),z:-2.5*Math.cos(h)};comp.tgt=null;comp.wait=1;comp.last=0;comp.dis=1;comp.dying=false;comp.stomp=0;comp.cud=0;comp.swap=null;if(comp.model)comp.model.position.y=comp.my0;comp.on=true}});
+}
+
+// ---- cuddle: she lies down (Prone_Lounge clip) and you hover above her back. HIGHER / LOWER move you up and down over her.
+function compHeight(d){if(comp.cud){const C=COMP.cuddle;comp.cb=Math.max(C.min,Math.min(C.max,comp.cb+d*C.step))}else comp.base=Math.max(COMP.minH,Math.min(COMP.maxH,comp.base+d*.2))}
+function compCuddle(){
+ if(!comp.on||comp.dying){toast('SUMMON HER FIRST');return}
+ if(!comp.acts.prone){toast('NO PRONE ANIMATION');return}
+ if(comp.swap)return;
+ comp.swap=comp.cud?compCuddleOff:compCuddleOn;comp.dying=true;   // dissolve out, swap while invisible, dissolve back in
+}
+function compCuddleOn(){
+ const T=comp.T,p=comp.pos,C=COMP.cuddle,h=hShow*Math.PI/180;
+ comp.mode='stay';comp.tgt=null;comp.stomp=0;comp.actUntil=0;comp.faceUntil=0;comp.sayUntil=0;comp.v=0;comp.yv=0;comp.moving=comp.mv=false;
+ comp.cud=1;comp.cb=C.eye;
+ comp.yaw=Math.PI-h;comp.group.rotation.y=comp.yaw;   // her head points the way you are looking
+ comp.mixer.stopAllAction();comp.playing=null;compPlay('prone');comp.acts.prone.setEffectiveWeight(1);comp.mixer.update(.001);
+ // pose her at the origin, drop her onto the floor, then find the top of her back near the spine
+ comp.group.position.set(0,0,0);comp.model.position.y=comp.my0;comp.group.updateMatrixWorld(true);
+ const bx=new T.Box3().setFromObject(comp.model,true);
+ comp.model.position.y=comp.my0-bx.min.y;comp.group.updateMatrixWorld(true);
+ const sw=new T.Vector3(),sb=comp.model.getObjectByName('Spine')||comp.model.getObjectByName('Chest');
+ if(sb)sb.getWorldPosition(sw);
+ let ty=0;const v=new T.Vector3();
+ try{comp.model.traverse(o=>{if(!o.isSkinnedMesh)return;const pa=o.geometry.attributes.position;
+  for(let i=0;i<pa.count;i++){o.getVertexPosition(i,v).applyMatrix4(o.matrixWorld);if(Math.hypot(v.x-sw.x,v.z-sw.z)<.3&&v.y>ty)ty=v.y}})}catch(e){}
+ comp.topY=ty>.02?ty:Math.max(.2,(bx.max.y-bx.min.y)*.6);
+ // put her so the camera sits over her back, a little toward her hips
+ p.x=comp.cx+Math.sin(comp.yaw)*C.back-sw.x;p.z=comp.cz+Math.cos(comp.yaw)*C.back-sw.z;
+ comp.cax=comp.cx;comp.caz=comp.cz;comp.tx=comp.cx;comp.tz=comp.cz;comp.vx=comp.vz=0;
+ comp.group.position.set(p.x,0,p.z);
+}
+function compCuddleOff(){
+ const p=comp.pos,h=hShow*Math.PI/180;
+ comp.cud=0;comp.model.position.y=comp.my0;comp.mode='stay';comp.tgt=null;comp.sayUntil=0;
+ p.x=comp.cx+1.3*Math.sin(h);p.z=comp.cz-1.3*Math.cos(h);   // she stands up in front of you
+ comp.yaw=Math.atan2(comp.cx-p.x,comp.cz-p.z);comp.yv=0;comp.v=0;comp.group.rotation.y=comp.yaw;comp.group.position.set(p.x,0,p.z);
+ comp.tx=comp.cx;comp.tz=comp.cz;comp.vx=comp.vz=0;
+ comp.mixer.stopAllAction();comp.playing=null;compPlay('idle');if(comp.acts.idle)comp.acts.idle.setEffectiveWeight(1);
 }
 function compCmd(m){
+ if(comp.cud){toast('STOP CUDDLE FIRST');return}
  if(m==='stomp'&&(!comp.on||!comp.acts.stomp)){toast(comp.on?'NO STOMP ANIMATION':'SUMMON HER FIRST');return}
  comp.mode=m;comp.tgt=null;comp.wait=0;comp.stomp=0;
  const h=hShow*Math.PI/180;
@@ -544,14 +609,16 @@ function compRender(key,w,h){
  if(v.w!==w||v.h!==h){v.r.setSize(w,h,false);v.cam.aspect=w/h;v.cam.fov=2*Math.atan(Math.tan(COMP.hfov*Math.PI/360)/(w/h))*180/Math.PI;v.cam.updateProjectionMatrix();v.w=w;v.h=h}
  v.cam.rotation.order='YXZ';v.cam.position.set(comp.cx,COMP.eye+comp.dy,comp.cz);v.cam.rotation.set(pShow*Math.PI/180,-hShow*Math.PI/180,0);
  v.r.render(comp.scene,v.cam);
- const p=comp.pos,fv=new T.Vector3(p.x,0,p.z).project(v.cam),hv=new T.Vector3(p.x,1.75,p.z).project(v.cam);
+ const p=comp.pos,hb=comp.cud&&comp.bn&&comp.bn.head,hp=hb?hb.getWorldPosition(new T.Vector3()):null,q0=hp||p,
+  fv=new T.Vector3(q0.x,0,q0.z).project(v.cam),hv=new T.Vector3(q0.x,hp?hp.y+.2:1.75,q0.z).project(v.cam);
  const hy=(1-hv.y)/2*h,fy=(1-fv.y)/2*h;
- v.pr={ok:fv.z<1&&hv.z<1,x:(hv.x+1)/2*w,hy,fy,hw:Math.max(10,Math.abs(fy-hy)*.18),da:wrap(Math.atan2(p.x-comp.cx,-(p.z-comp.cz))*180/Math.PI-hShow)};
+ v.pr={ok:fv.z<1&&hv.z<1,x:(hv.x+1)/2*w,hy,fy,hw:Math.max(10,Math.abs(fy-hy)*.18),da:wrap(Math.atan2(q0.x-comp.cx,-(q0.z-comp.cz))*180/Math.PI-hShow)};
  v.sp=SPOTS.map(q=>{const b=comp.bn&&comp.bn[q.id],w3=b?b.getWorldPosition(new T.Vector3()):new T.Vector3(p.x,q.f*COMP.height,p.z);
   const depth=-w3.clone().applyMatrix4(v.cam.matrixWorldInverse).z,n=w3.project(v.cam);
   return{id:q.id,ok:depth>.05,x:(n.x+1)/2*w,y:(1-n.y)/2*h,r:q.r*(h/2)/(Math.tan(v.cam.fov*Math.PI/360)*Math.max(.05,depth)),dw:q.dwell}});
 }
-function compReact(now,sp){if(comp.stomp)return;const L=sp?sp.lines:LINES;comp.say=L[(Math.random()*L.length)|0];comp.sayUntil=now+2600;comp.faceUntil=now+3200;comp.act=sp?sp.act:'wave';comp.actUntil=now+2200}
+const CUD_LINES=['mm, stay right there','hehe, so warm','this is nice','comfy?','mmm','dont go anywhere'];
+function compReact(now,sp){if(comp.stomp)return;const L=comp.cud?CUD_LINES:sp?sp.lines:LINES;comp.say=L[(Math.random()*L.length)|0];comp.sayUntil=now+2600;if(comp.cud)return;comp.faceUntil=now+3200;comp.act=sp?sp.act:'wave';comp.actUntil=now+2200}
 function compFrame(now){
  if(!comp.on||!comp.T)return;
  const dt=Math.min(.1,(now-(comp.last||now))/1000);comp.last=now;comp.tm+=dt;
@@ -560,24 +627,28 @@ function compFrame(now){
  if(U){
   U.uTime.value=comp.tm;
   comp.dis=Math.max(0,Math.min(1,comp.dis+(comp.dying?1:-1)*dt/1.1));U.uDis.value=comp.dis;
-  if(comp.sh)comp.sh.material.opacity=.35*(1-comp.dis);
-  if(comp.dying&&comp.dis>=1){comp.on=false;comp.dying=false;comp.stomp=0;comp.last=0;return}
+  if(comp.sh){comp.sh.material.opacity=.35*(1-comp.dis);comp.sh.visible=!comp.cud}
+  if(comp.dying&&comp.dis>=1){
+   if(comp.swap){const f=comp.swap;comp.swap=null;comp.dying=false;f()}
+   else{comp.on=false;comp.dying=false;comp.stomp=0;comp.last=0;comp.cud=0;if(comp.model)comp.model.position.y=comp.my0;return}}
  }
  // your steps and your height glide on critically-damped springs (no teleporting, no frame-rate dependence)
  const sd=(x,v,t,w)=>{const e=Math.exp(-w*dt),d=x-t,u=(v+w*d)*dt;return[t+(d+u)*e,(v-w*u)*e]};
+ if(comp.cud){comp.tx=comp.cax;comp.tz=comp.caz}   // cuddling: your steps don't carry you off her
  let r=sd(comp.cx,comp.vx,comp.tx,4.5);comp.cx=r[0];comp.vx=r[1];r=sd(comp.cz,comp.vz,comp.tz,4.5);comp.cz=r[0];comp.vz=r[1];
  if(comp.auto)mo.y*=Math.exp(-dt/40);else{mo.y=0;mo.v=0}   // sensor height fades back slowly so drift can't pile up (HIGHER/LOWER buttons are permanent)
- r=sd(comp.dy,comp.hv,Math.max(COMP.minH,Math.min(COMP.maxH,comp.base+mo.y)),9);comp.dy=r[0];comp.hv=r[1];
+ r=sd(comp.dy,comp.hv,comp.cud?comp.topY+Math.max(COMP.cuddle.min,Math.min(COMP.cuddle.max,comp.cb+(comp.auto?mo.y:0)))-COMP.eye:Math.max(COMP.minH,Math.min(COMP.maxH,comp.base+mo.y)),9);comp.dy=r[0];comp.hv=r[1];
  const ey=COMP.eye+comp.dy;
  // personal space = a capsule round her body, re-checked every frame against your CURRENT eye height (and where your steps are heading),
  // so crouching in close then standing up pushes you out smoothly instead of putting the camera inside her torso/head.
  const md=ey>=1.9?.14:ey>1.62?COMP.minDist+(.14-COMP.minDist)*((ey-1.62)/.28):COMP.minDist;
  const push=(x,z)=>{let dx=x-p.x,dz=z-p.z,d=Math.hypot(dx,dz);if(d>=md)return null;if(d<1e-3){const a=hShow*Math.PI/180;dx=-Math.sin(a);dz=Math.cos(a);d=1}return[p.x+dx/d*md,p.z+dz/d*md]};
- let q=push(comp.tx,comp.tz);if(q){comp.tx=q[0];comp.tz=q[1]}
- q=push(comp.cx,comp.cz);if(q){comp.cx=q[0];comp.cz=q[1];comp.vx*=.5;comp.vz*=.5}
+ let q=comp.cud?null:push(comp.tx,comp.tz);if(q){comp.tx=q[0];comp.tz=q[1]}
+ q=comp.cud?null:push(comp.cx,comp.cz);if(q){comp.cx=q[0];comp.cz=q[1];comp.vx*=.5;comp.vz*=.5}
  // contact 0..1: how close your face is to her torso (belly height ~0.75-1.3 m). Read comp.contact for haptics later; nothing is connected.
  const dc=Math.hypot(comp.cx-p.x,comp.cz-p.z);comp.nearF=comp.nearF?dc<1.4:dc<1;const near=comp.nearF;
  comp.contact=ey>.7&&ey<1.3?Math.max(0,Math.min(1,(.45-dc)/(.45-COMP.minDist))):0;
+ if(comp.cud)comp.contact=Math.max(0,Math.min(1,1-(ey-comp.topY-COMP.cuddle.min)/.5));
  if(near&&comp.stomp!==1)comp.tgt=null;   // she stands still and faces you when you're close (with hysteresis, so no flip-flopping at the edge)
  if(comp.mode==='wander'&&!comp.tgt&&!near){if(comp.wait>0)comp.wait-=dt;else comp.tgt=compPick()}
  // she turns first, then walks the way she is facing (never slides sideways); speed eases in and out; turning is rate-limited
@@ -587,7 +658,7 @@ function compFrame(now){
   if(d<.12){comp.tgt=null;comp.wait=1+Math.random()*3}
   else{want=Math.atan2(dx,dz);let e=want-comp.yaw;e=Math.abs(Math.atan2(Math.sin(e),Math.cos(e)));vt=COMP.walkV*Math.min(1,d*1.6)*Math.max(0,Math.min(1,(1.3-e)/.7))}
  }
- if((reacting||near||(!comp.tgt&&comp.mode!=='wander'))&&dc>.35)want=Math.atan2(comp.cx-p.x,comp.cz-p.z);
+ if(!comp.cud&&(reacting||near||(!comp.tgt&&comp.mode!=='wander'))&&dc>.35)want=Math.atan2(comp.cx-p.x,comp.cz-p.z);
  comp.v+=(vt-comp.v)*Math.min(1,dt*3.5);if(vt===0&&comp.v<.01)comp.v=0;
  comp.moving=comp.mv=comp.mv?comp.v>.06:comp.v>.12;
  let da=want-comp.yaw;da=Math.atan2(Math.sin(da),Math.cos(da));
@@ -596,7 +667,7 @@ function compFrame(now){
  comp.group.position.set(p.x,0,p.z);comp.group.rotation.y=comp.yaw;
  if(comp.stomp===1&&!comp.tgt&&comp.v<.05&&Math.abs(da)<.3)comp.stomp=comp.acts.stomp?2:0;
  const acting=now<comp.actUntil;
- if(comp.mixer){if(comp.acts.walk)comp.acts.walk.setEffectiveTimeScale(Math.max(.6,Math.min(1.25,comp.v/COMP.walkV)));const sn=comp.stomp===2?'stomp':comp.stomp===3?'stompLoop':null;compPlay(sn||(acting&&comp.acts[comp.act]?comp.act:comp.moving?'walk':'idle'));compPoseRestore();comp.mixer.update(dt);compPoseApply(dt,acting&&!sn)}
+ if(comp.mixer){if(comp.acts.walk)comp.acts.walk.setEffectiveTimeScale(Math.max(.6,Math.min(1.25,comp.v/COMP.walkV)));const sn=comp.stomp===2?'stomp':comp.stomp===3?'stompLoop':null;compPlay(comp.cud&&comp.acts.prone?'prone':sn||(acting&&comp.acts[comp.act]?comp.act:comp.moving?'walk':'idle'));compPoseRestore();comp.mixer.update(dt);compPoseApply(dt,acting&&!sn)}
  else if(comp.ph){const u=comp.ph.userData,sw=comp.moving?Math.sin(comp.tm*8)*.6:0;
   u.legs[0].rotation.x=sw;u.legs[1].rotation.x=-sw;u.arms[0].rotation.x=-sw*.7;u.arms[1].rotation.x=acting&&(comp.act==='wave'||comp.act==='happy')?-2.6+Math.sin(comp.tm*10)*.3:sw*.7}
  else if(comp.inner){const mv=comp.moving,hop=acting?Math.abs(Math.sin((comp.actUntil-now)/2200*Math.PI*2))*.1:0;
@@ -628,7 +699,7 @@ function drawComp(w,h,now){
  const pr=v.pr;ctx.textBaseline='middle';
  if(pr.ok&&pr.x>-20&&pr.x<w+20){
   if(now<comp.sayUntil){
-   const fs=Math.max(11,h*.04);ctx.font=`${fs}px ${FONT}`;const tw=ctx.measureText(comp.say).width+16,bx=Math.max(4,Math.min(w-tw-4,pr.x-tw/2)),by=Math.max(4,pr.hy-fs*2.4);
+   const fs=Math.max(10,h*.03);ctx.font=`${fs}px ${FONT}`;const tw=ctx.measureText(comp.say).width+16,bx=Math.max(4,Math.min(w-tw-4,pr.x-tw/2)),by=Math.max(4,pr.hy-fs*2.4);
    ctx.fillStyle='rgba(0,0,0,.75)';ctx.fillRect(bx,by,tw,fs*1.7);ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.strokeRect(bx,by,tw,fs*1.7);
    ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(comp.say,bx+tw/2,by+fs*.85);
   }
@@ -657,7 +728,7 @@ let wasPinch=false,hover=null,lastHover=null,dwellStart=0,cool=0,fistStart=0,fis
 function update(now){
  const w=split?W/2:W,h=H;EW=w;EH=h;
  if(lastT)fps+=(1000/Math.max(1,now-lastT)-fps)*.05;lastT=now;
- amt+=((ui?1:0)-amt)*.18;tickTimer(now);
+ amt+=((ui?1:0)-amt)*.18;tickTimer(now);saveSettings(now);
  if(heading!=null){let d=((heading-hShow+540)%360)-180;hShow=(hShow+d*.2+360)%360}
  if(pitch!=null)pShow+=(pitch-pShow)*.3;
  layout(w,h);
@@ -680,20 +751,19 @@ function update(now){
 function cp(x,y,w,h){ctx.beginPath();ctx.rect(x,y,w,h)}
 const glow=()=>{}, noGlow=()=>{};
 function glitch(txt,x,y,main){ctx.fillStyle=main;ctx.fillText(txt,x,y)}
-const T=(s,x,y,size,col,al='center')=>{ctx.textAlign=al;ctx.textBaseline='middle';ctx.font=`${P.h*size}px ${FONT}`;ctx.fillStyle=col;ctx.fillText(s,P.x+P.w*x,P.y+P.h*y)};
+const T=(s,x,y,size,col,al='center')=>{ctx.textAlign=al;ctx.textBaseline='middle';ctx.font=`${Math.max(8,P.h*size)}px ${FONT}`;if(app==='companion'){ctx.lineJoin='round';ctx.lineWidth=3;ctx.strokeStyle='rgba(0,0,0,.85)';ctx.strokeText(s,P.x+P.w*x,P.y+P.h*y)}ctx.fillStyle=col;ctx.fillText(s,P.x+P.w*x,P.y+P.h*y)};
 const p2=n=>String(n).padStart(2,'0');
 function fmt(ms,cs){const s=Math.floor(ms/1000);return p2(Math.floor(s/60))+':'+p2(s%60)+(cs?'.'+p2(Math.floor(ms/10)%100):'')}
 
 function drawApp(now,t,hh,mm){
  const a=APPS.find(x=>x.id===app);
- ctx.textAlign='center';ctx.font=`${P.h*.06}px ${FONT}`;glitch(a.label,P.x+P.w/2,P.y+P.h*.2,'#fff');
+ if(app!=='companion'){ctx.textAlign='center';ctx.font=`${P.h*.06}px ${FONT}`;glitch(a.label,P.x+P.w/2,P.y+P.h*.2,'#fff')}
  if(app==='calc'){
   cp(P.x+P.w*.3,P.y+P.h*.24,P.w*.4,P.h*.09,8);ctx.fillStyle='rgba(0,240,255,.08)';ctx.fill();ctx.strokeStyle=CY;ctx.lineWidth=1.5;ctx.stroke();
   T(calc.d.slice(0,11),.69,.285,.065,GN,'right');
  }else if(app==='companion'){
-  T(comp.st||(comp.on?(comp.real?'ONLINE':'ONLINE (PLACEHOLDER, NO companion.glb)'):'OFFLINE'),.5,.32,.035,comp.on?GN:MG);
-  T(`EYE ${(COMP.eye+comp.dy).toFixed(2)}m   MODEL ${comp.raw.toFixed(2)}u→${COMP.height}m   CONTACT ${Math.round(comp.contact*100)}%`,.5,.9,.03,CY);T('MOVE '+compDir(),.5,.95,.03,CY);
-  T('LOOK/PINCH A SPOT  WAVE  THUMBS UP',.5,.96,.026,MG);
+  T(comp.st||(comp.on?(comp.real?'ONLINE':'ONLINE (PLACEHOLDER, NO companion.glb)'):'OFFLINE'),.5,.555,.03,comp.on?GN:MG);
+  T(`${comp.cud?'ABOVE HER '+(COMP.eye+comp.dy-comp.topY).toFixed(2):'EYE '+(COMP.eye+comp.dy).toFixed(2)}m   CONTACT ${Math.round(comp.contact*100)}%`,.5,.978,.025,CY);
  }else if(app==='calls'){
   T(call.err||(call.on?'ONLINE':'CONNECTING…'),.5,.34,.05,call.on?GN:MG);
   T('CODE  '+callId.slice(4),.5,.45,.045,'#fff');
@@ -742,19 +812,20 @@ function drawApp(now,t,hh,mm){
   const online=navigator.onLine,tr=hand&&now-lastSeen<400;
   [`BATTERY  ${bat?Math.round(bat.level*100)+'%'+(bat.charging?' ⚡':''):'n/a'}`,`NETWORK  ${online?'ONLINE':'OFFLINE'}`,`HAND     ${tr?'TRACKING':'LOST'}`,
    `FPS      ${Math.round(fps)}`,`COMPASS  ${heading==null?'NONE':'OK'}`].forEach((s,i)=>T(s,.14,.3+i*.06,.038,i%2?CY:YL,'left'));
-  T('DEPTH '+(depth*1000|0),.6,.78,.035,CY,'left');T('OPACITY '+Math.round(panelA*100)+'%',.6,.86,.035,MG,'left');
+  T('DEPTH '+Math.round(depth*1000),.58,.3,.035,CY,'left');T('UI DEPTH '+Math.round(uiBack*1000),.58,.36,.035,CY,'left');T('OPACITY '+Math.round(panelA*100)+'%',.58,.42,.035,MG,'left');T('UI SIZE '+Math.round(uiScale*100)+'%',.58,.48,.035,CY,'left');
  }
 }
 function drawPanel(now){
  ctx.globalAlpha=Math.min(1,amt);
  if(app==='combat'){drawCombat(now);if(now<toastU)T(toastT,.5,.145,.032,GN);drawItems(false);ctx.globalAlpha=1;return}
- ctx.fillStyle=`rgba(0,0,0,${panelA})`;ctx.fillRect(P.x,P.y,P.w,P.h);
- ctx.strokeStyle='#555';ctx.lineWidth=1;ctx.strokeRect(P.x,P.y,P.w,P.h);
+ if(app==='companion'){const away=now-lastSeen>3000&&!hover;cfade+=((away?.22:1)-cfade)*.08;ctx.globalAlpha=Math.min(1,amt)*cfade}
+ else{ctx.fillStyle=`rgba(0,0,0,${panelA})`;ctx.fillRect(P.x,P.y,P.w,P.h);
+ ctx.strokeStyle='#555';ctx.lineWidth=1;ctx.strokeRect(P.x,P.y,P.w,P.h)}
  const t=new Date(),hh=p2(t.getHours()),mm=p2(t.getMinutes());
  T(`${hh}:${mm}`,.03,.065,.04,MG,'left');
  T(`BAT ${bat?Math.round(bat.level*100)+'%'+(bat.charging?'+':''):'--'}`,.78,.065,.032,MG,'right');
  if(!app){
-  ctx.textAlign='center';ctx.font=`${P.h*.13}px ${FONT}`;ctx.fillStyle='#fff';ctx.fillText(`${hh}:${mm}`,P.x+P.w/2,P.y+P.h*.22);
+  ctx.textAlign='center';ctx.font=`${Math.max(14,P.h*.13)}px ${FONT}`;ctx.fillStyle='#fff';ctx.fillText(`${hh}:${mm}`,P.x+P.w/2,P.y+P.h*.22);
   T(t.toLocaleDateString('en',{weekday:'long',month:'short',day:'numeric'}).toUpperCase(),.5,.3,.035,MG);
  }else drawApp(now,t,hh,mm);
  if(now<toastU)T(toastT,.5,.145,.032,GN);
@@ -767,6 +838,7 @@ function drawItems(onlyOb,bn){
   if(!!bn!==!!it.bn)continue;
   if(!bn&&onlyOb!==!!it.ob)continue;
   const hov=it===hover,cx=it.x+it.w/2,cy=it.y+it.h/2,col=it.on?GN:it.color;
+  if(it.bg){ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(it.x,it.y,it.w,it.h)}
   if(hov&&pinch){ctx.fillStyle='#fff';ctx.fillRect(it.x,it.y,it.w,it.h)}
   else if(hov){ctx.fillStyle='rgba(255,255,255,.2)';ctx.fillRect(it.x,it.y,it.w,it.h)}
   ctx.strokeStyle=col;ctx.lineWidth=hov?2:1;ctx.strokeRect(it.x,it.y,it.w,it.h);
@@ -804,7 +876,7 @@ function drawHandOver(w,h,now,dx){
  hmc.drawImage(video,(w-vw*s)/2,(h-vh*s)/2,vw*s,vh*s);
  ctx.drawImage(hm,-dx,0);   // -dx cancels the stereo shift so the hand lines up with the camera image
 }
-function drawEye(ex,w,h,dx,now){
+function drawEye(ex,w,h,dx,now,sg=0){
  ctx.save();ctx.beginPath();ctx.rect(ex,0,w,h);ctx.clip();ctx.translate(ex,0);
  ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
  if(video.readyState>=2){const vw=video.videoWidth,vh=video.videoHeight,s=Math.max(w/vw,h/vh);ctx.drawImage(video,(w-vw*s)/2,(h-vh*s)/2,vw*s,vh*s)}
@@ -812,10 +884,12 @@ function drawEye(ex,w,h,dx,now){
  ctx.translate(dx,0);
  drawComp(w,h,now);
  drawHandOver(w,h,now,dx);
+ ctx.save();ctx.translate(-sg*w*uiBack,0);   // UI sits further back than the room (UI DEPTH in SYSTEM)
  if(amt>.01)drawPanel(now);
  if(!ui)drawItems(true);
  drawBanner(w,h,now);
  drawHand(w,h,now);
+ ctx.restore();
  if(recOn&&!inRec){ctx.fillStyle='#f33';ctx.beginPath();ctx.arc(w/2-28,14,4,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.font=`11px ${FONT}`;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(fmt(now-recT0),w/2-20,14)}
  ctx.restore();
 }
@@ -823,7 +897,7 @@ let lastF=0;
 function frame(now){
  requestAnimationFrame(frame);if(!started||now-lastF<30)return;lastF=now;
  update(now);const w=split?W/2:W;
- if(split){const dx=w*depth;drawEye(0,w,H,dx,now);drawEye(w,w,H,-dx,now);ctx.fillStyle='#000';ctx.fillRect(w-1,0,2,H)}
+ if(split){const dx=w*depth;drawEye(0,w,H,dx,now,1);drawEye(w,w,H,-dx,now,-1);ctx.fillStyle='#000';ctx.fillRect(w-1,0,2,H)}
  else drawEye(0,w,H,0,now);
  if(recOn||call.vid)recFrame(now);
 }
