@@ -354,7 +354,7 @@ function recFrame(now){
 // ---------- companion (three.js, loaded only when summoned) ----------
 // Put your model next to index.html as companion.glb. Tweak these if she looks too big/small, faces backwards, or drifts against the room.
 const COMP={url:'companion.glb',height:1.7,flip:false,hfov:60,eye:1.5,stride:2.2,minH:-1.4,maxH:1.5,minDist:.3,look:1,walkV:.65,
- holo:[.25,.85,1],glitchCol:[1,.15,.55],alpha:.82};   // construct look: holo = main tint (r,g,b 0-1), glitchCol = tear colour, alpha = body opacity
+ glitch:false,holo:[.25,.85,1],glitchCol:[1,.15,.55],alpha:.82};   // construct look: holo = main tint (r,g,b 0-1), glitchCol = tear colour, alpha = body opacity
 const comp={on:false,st:'',T:null,real:false,mode:'wander',views:{},pos:{x:0,z:-2.5},yaw:0,tgt:null,wait:0,moving:false,faceUntil:0,actUntil:0,say:'',sayUntil:0,gaze:0,cool:0,last:0,tm:0,acts:{},playing:null,mixer:null,ph:null,
  cx:0,cz:0,tx:0,tz:0,sd:1,base:0,dy:0,auto:true,raw:0,contact:0,gs:null,gt:0,scool:{},act:'wave',bn:null,pw:0,pk:null,pb:null,ly:0,lp:0,_e:null,_q:null,vx:0,vz:0,hv:0,v:0,yv:0,mv:false,nearF:false,dis:1,dying:false,gNext:0,gUntil:0,gl:.06,U:null,sh:null};
 // body spots: look at one for ~1 s (or pinch it) and she reacts. Bones come from the .glb (names below); placeholder uses height fractions f.
@@ -561,9 +561,9 @@ function compFrame(now){
  const U=comp.U;
  if(U){
   if(now>comp.gNext){comp.gUntil=Math.max(comp.gUntil,now+120+Math.random()*260);comp.gNext=now+2500+Math.random()*6000}
-  const bursting=now<comp.gUntil;comp.gl+=((bursting?.95:.06)-comp.gl)*Math.min(1,dt*25);
-  U.uTime.value=comp.tm;U.uGlitch.value=Math.min(1,comp.gl+(comp.dis>0&&comp.dis<1?.5:0));
-  U.uFlicker.value=bursting?.5+.5*Math.random():.95+.05*Math.sin(comp.tm*43);
+  const bursting=COMP.glitch&&now<comp.gUntil;comp.gl+=((bursting?.95:.06)-comp.gl)*Math.min(1,dt*25);
+  U.uTime.value=comp.tm;U.uGlitch.value=COMP.glitch?Math.min(1,comp.gl+(comp.dis>0&&comp.dis<1?.5:0)):0;
+  U.uFlicker.value=COMP.glitch?(bursting?.5+.5*Math.random():.95+.05*Math.sin(comp.tm*43)):1;
   comp.dis=Math.max(0,Math.min(1,comp.dis+(comp.dying?1:-1)*dt/1.1));U.uDis.value=comp.dis;
   if(comp.sh)comp.sh.material.opacity=.25*(1-comp.dis);
   if(comp.dying&&comp.dis>=1){comp.on=false;comp.dying=false;comp.last=0;return}
@@ -600,7 +600,7 @@ function compFrame(now){
  p.x+=Math.sin(comp.yaw)*comp.v*dt;p.z+=Math.cos(comp.yaw)*comp.v*dt;
  comp.group.position.set(p.x,0,p.z);comp.group.rotation.y=comp.yaw;
  const acting=now<comp.actUntil;
- if(comp.mixer){if(comp.acts.walk)comp.acts.walk.setEffectiveTimeScale(Math.max(.6,Math.min(1.25,comp.v/COMP.walkV)));compPlay(acting&&comp.acts[comp.act]?comp.act:comp.moving?'walk':'idle');compPoseRestore();comp.mixer.update(now<comp.gUntil&&Math.random()<.45?0:dt);compPoseApply(dt,acting)}
+ if(comp.mixer){if(comp.acts.walk)comp.acts.walk.setEffectiveTimeScale(Math.max(.6,Math.min(1.25,comp.v/COMP.walkV)));compPlay(acting&&comp.acts[comp.act]?comp.act:comp.moving?'walk':'idle');compPoseRestore();comp.mixer.update(COMP.glitch&&now<comp.gUntil&&Math.random()<.45?0:dt);compPoseApply(dt,acting)}
  else if(comp.ph){const u=comp.ph.userData,sw=comp.moving?Math.sin(comp.tm*8)*.6:0;
   u.legs[0].rotation.x=sw;u.legs[1].rotation.x=-sw;u.arms[0].rotation.x=-sw*.7;u.arms[1].rotation.x=acting&&(comp.act==='wave'||comp.act==='happy')?-2.6+Math.sin(comp.tm*10)*.3:sw*.7}
  else if(comp.inner){const mv=comp.moving,hop=acting?Math.abs(Math.sin((comp.actUntil-now)/2200*Math.PI*2))*.1:0;
