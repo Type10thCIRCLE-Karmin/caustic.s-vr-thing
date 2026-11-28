@@ -10,7 +10,8 @@ canvas{position:fixed;inset:0;width:100%;height:100%}
 #caller h1{margin:0;font-size:22px;font-weight:400;letter-spacing:2px}
 #cname{font:16px ui-monospace,monospace;padding:10px;background:#000;color:#fff;border:1px solid #fff;text-align:center;width:220px}
 #cstat{min-height:20px;font-size:14px;opacity:.85;max-width:420px}
-#cbtns{display:none;gap:12px}
+#cbtns{display:none;gap:12px;flex-wrap:wrap;justify-content:center}
+#cv{display:none;max-width:90vw;max-height:40vh;background:#000;border:1px solid #fff}
 #callbox{font-size:12px;opacity:.85;max-width:92vw}
 #callbox code{display:block;word-break:break-all;margin:6px 0;opacity:.8}
 #callbox button{padding:6px 16px;font-size:13px;margin:0 4px}
@@ -34,7 +35,8 @@ label{font-size:13px;opacity:.7}#msg{color:#f88;font-size:13px;min-height:16px}
   <input id="cname" placeholder="Your name" maxlength="18">
   <button id="ccall">CALL</button>
   <div id="cstat"></div>
-  <div id="cbtns"><button id="cmute">MUTE</button><button id="cend">HANG UP</button></div>
+  <video id="cv" playsinline autoplay muted></video>
+  <div id="cbtns"><button id="cmute">MUTE</button><button id="ccam">CAMERA</button><button id="cend">HANG UP</button></div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js"></script>
@@ -142,8 +144,8 @@ function layout(w,h){
  BN={x:w*.08,y:26,w:w*.84,h:Math.max(72,h*.2)};
  if(call.s!=='idle'){
   const bx=BN.x+BN.w*.05,bw=BN.w*.43,bx2=BN.x+BN.w*.52,by=BN.y+BN.h*.5,bh=BN.h*.4;
-  const mk=(label,x,color,fn)=>({kind:'btn',bn:1,label,color,live:true,x,y:by,w:bw,h:bh,fn});
-  items.unshift(...(call.s==='ring'?[mk('ANSWER',bx,GN,answerCall),mk('DECLINE',bx2,MG,declineCall)]:[mk(call.mute?'UNMUTE':'MUTE',bx,call.mute?GN:CY,toggleMute),mk('END',bx2,MG,endCall)]));
+  const mk=(label,x,color,fn,ww=bw)=>({kind:'btn',bn:1,label,color,live:true,x,y:by,w:ww,h:bh,fn}),w3=BN.w*.28;
+  items.unshift(...(call.s==='ring'?[mk('ANSWER',bx,GN,answerCall),mk('DECLINE',bx2,MG,declineCall)]:[mk(call.mute?'UNMUTE':'MUTE',BN.x+BN.w*.04,call.mute?GN:CY,toggleMute,w3),mk(call.vid?'UNSHARE':'SHARE',BN.x+BN.w*.36,call.vid?GN:CY,toggleVideo,w3),mk('END',BN.x+BN.w*.68,MG,endCall,w3)]));
  }
 }
 function setUI(v){ui=v;if(v)app=null}
@@ -153,7 +155,11 @@ function setUI(v){ui=v;if(v)app=null}
 const ICE=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'}];
 const SILENT='data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 const MICOPT={audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}};
-const ra=$('ra'),call={s:'idle',on:false,name:'',c:null,t0:0,mute:false,nextRing:0,ringT:0,err:''};
+const ra=$('ra'),call={s:'idle',on:false,name:'',c:null,t0:0,mute:false,nextRing:0,ringT:0,err:'',vid:false,rv:false,dc:null,myTrack:null,dummy:null};
+const rv=document.createElement('video');rv.playsInline=true;rv.muted=true;
+// black placeholder video track so video can be swapped in later without renegotiating the call
+function dummyTrack(){try{const c=document.createElement('canvas');c.width=c.height=16;c.getContext('2d').fillRect(0,0,16,16);return c.captureStream(1).getVideoTracks()[0]||null}catch(e){return null}}
+function sendV(){try{if(call.dc&&call.dc.open)call.dc.send({v:call.vid?1:0})}catch(e){}}
 let callId='',peer=null,localMic=null,BN={x:0,y:0,w:0,h:0};
 function getId(force){
  let id='';try{if(!force)id=localStorage.getItem('ovr-id')||''}catch(e){}
@@ -173,11 +179,16 @@ function initCalls(){
   if(e.type==='unavailable-id'){call.err='RETRYING…';try{me.destroy()}catch(_){}setTimeout(()=>{if(peer===me)initCalls()},4000)}
   else call.err=String(e.type||'ERROR').toUpperCase().slice(0,20);
  });
+ me.on('connection',dc=>{
+  call.dc=dc;dc.on('open',sendV);
+  dc.on('data',d=>{if(call.c&&dc.peer===call.c.peer&&d&&typeof d==='object')call.rv=!!d.v});
+  dc.on('close',()=>{if(call.dc===dc){call.dc=null;call.rv=false}});
+ });
  me.on('call',c=>{
   if(call.s!=='idle'){c.close();return}
-  call.c=c;call.s='ring';call.mute=false;call.ringT=performance.now();call.nextRing=0;
+  call.c=c;call.s='ring';call.mute=false;call.vid=false;call.rv=false;call.ringT=performance.now();call.nextRing=0;
   call.name=String((c.metadata&&c.metadata.name)||'CALLER').slice(0,18).toUpperCase();
-  c.on('stream',rs=>{ra.srcObject=rs;ra.play().catch(()=>{})});
+  c.on('stream',rs=>{ra.srcObject=rs;ra.play().catch(()=>{});rv.srcObject=rs;rv.play().catch(()=>{})});
   c.on('close',()=>{if(call.c===c)endCall()});
   c.on('error',()=>{if(call.c===c)endCall()});
  });
@@ -186,10 +197,23 @@ async function answerCall(){
  const c=call.c;if(!c||call.s!=='ring')return;
  try{localMic=await navigator.mediaDevices.getUserMedia(MICOPT)}catch(e){toast('MIC DENIED');declineCall();return}
  if(call.c!==c){stopMic();return}
- c.answer(localMic);call.s='live';call.t0=performance.now();
+ call.dummy=dummyTrack();c.answer(new MediaStream(call.dummy?[...localMic.getAudioTracks(),call.dummy]:localMic.getAudioTracks()));call.s='live';call.t0=performance.now();sendV();
 }
 function declineCall(){const c=call.c;call.c=null;call.s='idle';if(c)try{c.close()}catch(e){}}
-function endCall(){const c=call.c;call.c=null;call.s='idle';call.mute=false;stopMic();ra.srcObject=null;if(c)try{c.close()}catch(e){}toast('CALL ENDED')}
+function endCall(){const c=call.c;call.c=null;call.s='idle';call.mute=false;stopMic();ra.srcObject=null;rv.srcObject=null;call.rv=false;call.vid=false;
+ if(call.myTrack){call.myTrack.stop();call.myTrack=null}if(call.dummy){call.dummy.stop();call.dummy=null}
+ if(call.dc){try{call.dc.close()}catch(e){}call.dc=null}
+ if(c)try{c.close()}catch(e){}toast('CALL ENDED')}
+async function toggleVideo(){
+ if(call.s!=='live'||!call.c)return;
+ const snd=call.c.peerConnection&&call.c.peerConnection.getSenders().find(x=>x.track&&x.track.kind==='video');
+ if(!snd){toast('VIDEO NOT AVAILABLE');return}
+ try{
+  if(!call.vid){if(!rc.captureStream){toast('NOT SUPPORTED');return}call.myTrack=rc.captureStream(24).getVideoTracks()[0];await snd.replaceTrack(call.myTrack);call.vid=true;toast('SHARING YOUR VIEW')}
+  else{await snd.replaceTrack(call.dummy);if(call.myTrack){call.myTrack.stop();call.myTrack=null}call.vid=false;toast('SHARING OFF')}
+ }catch(e){toast('VIDEO FAILED')}
+ sendV();
+}
 function toggleMute(){call.mute=!call.mute;if(localMic)localMic.getAudioTracks().forEach(t=>t.enabled=!call.mute)}
 function copyLink(){navigator.clipboard.writeText(callLink()).then(()=>toast('LINK COPIED')).catch(()=>toast('COPY FAILED'))}
 function newLink(){
@@ -204,12 +228,16 @@ function callTick(now){
  }
 }
 function drawBanner(w,h,now){
- if(call.s==='idle')return;
+ if(call.s==='idle'||(inRec&&!recOn))return;
  ctx.fillStyle='rgba(0,0,0,.88)';ctx.fillRect(BN.x,BN.y,BN.w,BN.h);
  ctx.strokeStyle=call.s==='ring'?GN:'#fff';ctx.lineWidth=1.5;ctx.strokeRect(BN.x,BN.y,BN.w,BN.h);
  ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#fff';ctx.font=`${Math.min(15,BN.h*.2)}px ${FONT}`;
  ctx.fillText(call.s==='ring'?`INCOMING: ${call.name}`:`${call.name}   ${fmt(now-call.t0)}`,BN.x+BN.w/2,BN.y+BN.h*.25);
  drawItems(false,true);
+ if(call.s==='live'&&call.rv&&rv.readyState>=2&&rv.videoWidth){
+  const rw=w*.3,rh=rw*rv.videoHeight/rv.videoWidth,x=BN.x+BN.w-rw,y=BN.y+BN.h+8;
+  ctx.drawImage(rv,x,y,rw,rh);ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.strokeRect(x,y,rw,rh);
+ }
 }
 
 // ---------- combat trainer ----------
@@ -366,7 +394,7 @@ function drawApp(now,t,hh,mm){
   T(calc.d.slice(0,11),.69,.285,.065,GN,'right');
  }else if(app==='calls'){
   T(call.err||(call.on?'ONLINE':'CONNECTING…'),.5,.34,.05,call.on?GN:MG);
-  T('CODE  '+callId.slice(4).toUpperCase(),.5,.45,.045,'#fff');
+  T('CODE  '+callId.slice(4),.5,.45,.045,'#fff');
   T('KEEP THIS PAGE OPEN TO RECEIVE CALLS',.5,.55,.03,MG);
   T('YOUR LINK STAYS THE SAME UNTIL YOU MAKE A NEW ONE',.5,.83,.028,MG);
  }else if(app==='timer'){
@@ -471,7 +499,7 @@ function frame(now){
  update(now);const w=split?W/2:W;
  if(split){const dx=w*depth;drawEye(0,w,H,dx,now);drawEye(w,w,H,-dx,now);ctx.fillStyle='#000';ctx.fillRect(w-1,0,2,H)}
  else drawEye(0,w,H,0,now);
- if(recOn)recFrame(now);
+ if(recOn||call.vid)recFrame(now);
 }
 requestAnimationFrame(frame);
 
@@ -503,7 +531,7 @@ $('go').onclick=async()=>{
 };
 
 // ---------- call link UI + caller page ----------
-const target=new URLSearchParams(location.search).get('call');
+const target=(new URLSearchParams(location.search).get('call')||'').trim().toLowerCase();
 if(!target){
  callId=getId();
  $('link').textContent=location.protocol==='file:'?'Host this page (e.g. GitHub Pages) to get a link':callLink();
@@ -511,10 +539,11 @@ if(!target){
  if(navigator.share)$('share').onclick=()=>navigator.share({title:'Call me on OpticsVR',url:callLink()}).catch(()=>{});else $('share').style.display='none';
 }else{
  $('start').style.display='none';$('caller').style.display='flex';
- let cp=null,cc=null,cm=null,tim=null,to=null;
+ let cp=null,cc=null,cm=null,tim=null,to=null,dc=null,dv=null,ct=null,camOn=false;
+ const cvEl=$('cv'),sendCV=()=>{try{if(dc&&dc.open)dc.send({v:camOn?1:0})}catch(e){}};
  const stat=t=>{$('cstat').textContent=t};
  try{$('cname').value=localStorage.getItem('ovr-name')||''}catch(e){}
- const cleanup=()=>{clearInterval(tim);tim=null;clearTimeout(to);if(cm){cm.getTracks().forEach(t=>t.stop());cm=null}ra.srcObject=null;const dp=cp;cp=cc=null;try{dp&&dp.destroy()}catch(e){}$('cbtns').style.display='none';$('ccall').disabled=false;$('ccall').textContent='CALL AGAIN'};
+ const cleanup=()=>{clearInterval(tim);tim=null;clearTimeout(to);if(cm){cm.getTracks().forEach(t=>t.stop());cm=null}ra.srcObject=null;const dp=cp;cp=cc=null;try{dp&&dp.destroy()}catch(e){}$('cbtns').style.display='none';if(ct){ct.stop();ct=null}if(dv){dv.stop();dv=null}camOn=false;dc=null;cvEl.style.display='none';cvEl.srcObject=null;$('ccam').textContent='CAMERA';$('ccall').disabled=false;$('ccall').textContent='CALL AGAIN'};
  $('ccall').onclick=async()=>{
   const name=$('cname').value.trim()||'Caller';try{localStorage.setItem('ovr-name',name)}catch(e){}
   try{ra.src=SILENT;ra.play().catch(()=>{})}catch(e){}
@@ -524,15 +553,25 @@ if(!target){
   stat('Connecting…');
   cp=new Peer({config:{iceServers:ICE}});
   cp.on('open',()=>{
-   cc=cp.call(target,cm,{metadata:{name}});stat('Ringing…');
+   dv=dummyTrack();cc=cp.call(target,dv?new MediaStream([...cm.getAudioTracks(),dv]):cm,{metadata:{name}});stat('Ringing…');
+   dc=cp.connect(target);dc.on('open',sendCV);dc.on('data',d=>{cvEl.style.display=d&&d.v?'block':'none'});
    to=setTimeout(()=>{stat('No answer.');const c=cc;cc=null;try{c&&c.close()}catch(e){}cleanup()},45000);
-   cc.on('stream',rs=>{clearTimeout(to);ra.srcObject=rs;ra.play().catch(()=>{});const t0=Date.now();clearInterval(tim);tim=setInterval(()=>stat('Connected  '+fmt(Date.now()-t0)),500);$('cbtns').style.display='flex'});
+   cc.on('stream',rs=>{clearTimeout(to);ra.srcObject=rs;ra.play().catch(()=>{});cvEl.srcObject=rs;cvEl.play().catch(()=>{});const t0=Date.now();clearInterval(tim);tim=setInterval(()=>stat('Connected  '+fmt(Date.now()-t0)),500);$('cbtns').style.display='flex'});
    const mine=cc;mine.on('close',()=>{if(cc!==mine)return;stat('Call ended.');cleanup()});
    mine.on('error',()=>{if(cc!==mine)return;stat('Call failed.');cleanup()});
   });
   cp.on('error',e=>{stat(e.type==='peer-unavailable'?'They are not online right now. Ask them to open OpticsVR, then try again.':'Connection error: '+e.type);cleanup()});
  };
  $('cmute').onclick=()=>{if(!cm)return;const t=cm.getAudioTracks()[0];t.enabled=!t.enabled;$('cmute').textContent=t.enabled?'MUTE':'UNMUTE'};
+ $('ccam').onclick=async()=>{
+  const snd=cc&&cc.peerConnection&&cc.peerConnection.getSenders().find(x=>x.track&&x.track.kind==='video');
+  if(!snd){$('ccam').textContent='NO VIDEO';return}
+  try{
+   if(!camOn){ct=(await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}}})).getVideoTracks()[0];await snd.replaceTrack(ct);camOn=true;$('ccam').textContent='CAMERA OFF'}
+   else{await snd.replaceTrack(dv);ct.stop();ct=null;camOn=false;$('ccam').textContent='CAMERA'}
+  }catch(e){$('ccam').textContent='CAMERA BLOCKED'}
+  sendCV();
+ };
  $('cend').onclick=()=>{stat('Call ended.');const c=cc;cc=null;try{c&&c.close()}catch(e){}cleanup()};
 }
 </script></body></html>
