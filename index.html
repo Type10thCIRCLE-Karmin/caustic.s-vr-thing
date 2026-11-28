@@ -5,8 +5,17 @@
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:ui-monospace,monospace;color:#fff;touch-action:none}
 canvas{position:fixed;inset:0;width:100%;height:100%}
-#start{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;text-align:center;z-index:5}
-#start h1{margin:0;font-size:22px;letter-spacing:2px;font-weight:400}
+#start,#caller{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:12px;padding:20px;text-align:center;z-index:5;overflow-y:auto}
+#caller{display:none}
+#caller h1{margin:0;font-size:22px;font-weight:400;letter-spacing:2px}
+#cname{font:16px ui-monospace,monospace;padding:10px;background:#000;color:#fff;border:1px solid #fff;text-align:center;width:220px}
+#cstat{min-height:20px;font-size:14px;opacity:.85;max-width:420px}
+#cbtns{display:none;gap:12px}
+#callbox{font-size:12px;opacity:.85;max-width:92vw}
+#callbox code{display:block;word-break:break-all;margin:6px 0;opacity:.8}
+#callbox button{padding:6px 16px;font-size:13px;margin:0 4px}
+
+#start h1,#caller h1{margin:0;font-size:22px;letter-spacing:2px;font-weight:400}
 #start p{margin:0;max-width:480px;opacity:.7;font-size:13px;line-height:1.5}
 button{font:16px ui-monospace,monospace;padding:12px 28px;border:1px solid #fff;background:none;color:#fff}
 label{font-size:13px;opacity:.7}#msg{color:#f88;font-size:13px;min-height:16px}
@@ -16,8 +25,18 @@ label{font-size:13px;opacity:.7}#msg{color:#f88;font-size:13px;min-height:16px}
   <h1>OpticsVR</h1>
   <p>Rear camera, landscape, Cardboard. <b>Pinch</b> thumb + index to tap, or hover ~1s to auto-tap. <b>Hold a fist ~1s</b> to close / reopen the HUD. Allow camera, motion and location when asked (compass + weather).</p>
   <label><input type="checkbox" id="splitChk" checked> Cardboard split view (untick to test flat)</label>
+  <div id="callbox"><div>Your call link (send it to family):</div><code id="link"></code><button id="copy">COPY</button><button id="share">SHARE</button><div>Keep OpticsVR open to receive calls.</div></div>
   <button id="go">ENTER</button><div id="msg"></div>
 </div>
+<audio id="ra" playsinline autoplay></audio>
+<div id="caller">
+  <h1>OpticsVR Call</h1>
+  <input id="cname" placeholder="Your name" maxlength="18">
+  <button id="ccall">CALL</button>
+  <div id="cstat"></div>
+  <div id="cbtns"><button id="cmute">MUTE</button><button id="cend">HANG UP</button></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js"></script>
 <script>
 const $=id=>document.getElementById(id), cv=$('c'); let ctx=cv.getContext('2d');
@@ -28,7 +47,7 @@ addEventListener('resize',resize);resize();
 const FONT="ui-monospace,monospace";
 const CY='#fff',MG='#aaa',YL='#fff',GN='#8f8',NEON=[CY,CY,CY,CY];
 
-const APPS=[{id:'combat',label:'COMBAT'},{id:'zoom',label:'ZOOM'},{id:'compass',label:'COMPASS'},{id:'weather',label:'WEATHER'},{id:'cal',label:'CALENDAR'},{id:'sw',label:'STOPWATCH'},{id:'calc',label:'CALC'},{id:'timer',label:'TIMER'},{id:'sys',label:'SYSTEM'},{id:'torch',label:'TORCH',act:toggleTorch},{id:'rec',label:'REC',act:toggleRec}];
+const APPS=[{id:'combat',label:'COMBAT'},{id:'calls',label:'CALLS'},{id:'zoom',label:'ZOOM'},{id:'compass',label:'COMPASS'},{id:'weather',label:'WEATHER'},{id:'cal',label:'CALENDAR'},{id:'sw',label:'STOPWATCH'},{id:'calc',label:'CALC'},{id:'timer',label:'TIMER'},{id:'sys',label:'SYSTEM'},{id:'torch',label:'TORCH',act:toggleTorch},{id:'rec',label:'REC',act:toggleRec}];
 let app=null,ui=true,amt=1,depth=.012,panelA=.84,tint=false,calOff=0,toastT='',toastU=0;
 const toast=t=>{toastT=t;toastU=performance.now()+2200};
 
@@ -94,6 +113,7 @@ function layout(w,h){
     const gx=.3,bw=.1,bh=.105;
     rows.forEach((r,ri)=>r.forEach((k,ci)=>{if(k)B(k,gx+ci*bw,.36+ri*(bh+.006),bw-.006,bh,'+−×÷='.includes(k)?MG:CY,()=>press(k))}));
    }else if(app==='combat'){if(run)B('END',.8,.025,.17,.085,MG,()=>cb.s='done');else B(cb.s==='done'?'AGAIN':'START',.38,.76,.24,.12,GN,startCombat)}
+   else if(app==='calls'){B('COPY LINK',.17,.64,.3,.11,CY,copyLink);B('NEW LINK',.53,.64,.3,.11,MG,newLink)}
    else if(app==='timer'){
     const add=ms=>()=>{tm.left+=ms;tm.done=false;if(tm.run)tm.end+=ms};
     B('+10 MIN',.14,.55,.22,.11,CY,add(6e5));B('+1 MIN',.39,.55,.22,.11,CY,add(6e4));B('+10 SEC',.64,.55,.22,.11,CY,add(1e4));
@@ -119,8 +139,78 @@ function layout(w,h){
   if(!(app==='combat'&&cb.s==='run'))B('CLOSE',.80,.025,.17,.085,MG,()=>setUI(false));
  }
  if(!ui)items.push({kind:'btn',ob:1,label:'OPEN',color:CY,live:true,x:w*.5-w*.12,y:h*.84,w:w*.24,h:h*.1,fn:()=>setUI(true)});
+ BN={x:w*.08,y:26,w:w*.84,h:Math.max(72,h*.2)};
+ if(call.s!=='idle'){
+  const bx=BN.x+BN.w*.05,bw=BN.w*.43,bx2=BN.x+BN.w*.52,by=BN.y+BN.h*.5,bh=BN.h*.4;
+  const mk=(label,x,color,fn)=>({kind:'btn',bn:1,label,color,live:true,x,y:by,w:bw,h:bh,fn});
+  items.unshift(...(call.s==='ring'?[mk('ANSWER',bx,GN,answerCall),mk('DECLINE',bx2,MG,declineCall)]:[mk(call.mute?'UNMUTE':'MUTE',bx,call.mute?GN:CY,toggleMute),mk('END',bx2,MG,endCall)]));
+ }
 }
 function setUI(v){ui=v;if(v)app=null}
+
+// ---------- voice calls (WebRTC via PeerJS; runs entirely from this page) ----------
+// Add a TURN relay here if calls fail on some networks, e.g. {urls:'turn:host:443',username:'u',credential:'p'}
+const ICE=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'}];
+const SILENT='data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+const MICOPT={audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}};
+const ra=$('ra'),call={s:'idle',on:false,name:'',c:null,t0:0,mute:false,nextRing:0,ringT:0,err:''};
+let callId='',peer=null,localMic=null,BN={x:0,y:0,w:0,h:0};
+function getId(force){
+ let id='';try{if(!force)id=localStorage.getItem('ovr-id')||''}catch(e){}
+ if(!id){id='ovr-'+Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>(b%36).toString(36)).join('');try{localStorage.setItem('ovr-id',id)}catch(e){}}
+ return id;
+}
+const callLink=()=>location.href.split(/[?#]/)[0]+'?call='+callId;
+function stopMic(){if(localMic){localMic.getTracks().forEach(t=>t.stop());localMic=null}}
+function initCalls(){
+ if(!window.Peer){call.err='NO PEERJS';return}
+ try{peer=new Peer(callId,{config:{iceServers:ICE}})}catch(e){call.err='PEER FAIL';return}
+ const me=peer;
+ me.on('open',()=>{call.on=true;call.err=''});
+ me.on('disconnected',()=>{call.on=false;setTimeout(()=>{try{if(peer===me)me.reconnect()}catch(e){}},2000)});
+ me.on('error',e=>{
+  call.on=false;
+  if(e.type==='unavailable-id'){call.err='RETRYING…';try{me.destroy()}catch(_){}setTimeout(()=>{if(peer===me)initCalls()},4000)}
+  else call.err=String(e.type||'ERROR').toUpperCase().slice(0,20);
+ });
+ me.on('call',c=>{
+  if(call.s!=='idle'){c.close();return}
+  call.c=c;call.s='ring';call.mute=false;call.ringT=performance.now();call.nextRing=0;
+  call.name=String((c.metadata&&c.metadata.name)||'CALLER').slice(0,18).toUpperCase();
+  c.on('stream',rs=>{ra.srcObject=rs;ra.play().catch(()=>{})});
+  c.on('close',()=>{if(call.c===c)endCall()});
+  c.on('error',()=>{if(call.c===c)endCall()});
+ });
+}
+async function answerCall(){
+ const c=call.c;if(!c||call.s!=='ring')return;
+ try{localMic=await navigator.mediaDevices.getUserMedia(MICOPT)}catch(e){toast('MIC DENIED');declineCall();return}
+ if(call.c!==c){stopMic();return}
+ c.answer(localMic);call.s='live';call.t0=performance.now();
+}
+function declineCall(){const c=call.c;call.c=null;call.s='idle';if(c)try{c.close()}catch(e){}}
+function endCall(){const c=call.c;call.c=null;call.s='idle';call.mute=false;stopMic();ra.srcObject=null;if(c)try{c.close()}catch(e){}toast('CALL ENDED')}
+function toggleMute(){call.mute=!call.mute;if(localMic)localMic.getAudioTracks().forEach(t=>t.enabled=!call.mute)}
+function copyLink(){navigator.clipboard.writeText(callLink()).then(()=>toast('LINK COPIED')).catch(()=>toast('COPY FAILED'))}
+function newLink(){
+ callId=getId(true);$('link').textContent=callLink();
+ const old=peer;peer=null;call.on=false;if(call.s!=='idle')endCall();try{old&&old.destroy()}catch(e){}
+ initCalls();toast('NEW LINK');
+}
+function callTick(now){
+ if(call.s==='ring'){
+  if(now-call.ringT>40000){declineCall();return}
+  if(now>call.nextRing){beep(2);try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}call.nextRing=now+2500}
+ }
+}
+function drawBanner(w,h,now){
+ if(call.s==='idle')return;
+ ctx.fillStyle='rgba(0,0,0,.88)';ctx.fillRect(BN.x,BN.y,BN.w,BN.h);
+ ctx.strokeStyle=call.s==='ring'?GN:'#fff';ctx.lineWidth=1.5;ctx.strokeRect(BN.x,BN.y,BN.w,BN.h);
+ ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#fff';ctx.font=`${Math.min(15,BN.h*.2)}px ${FONT}`;
+ ctx.fillText(call.s==='ring'?`INCOMING: ${call.name}`:`${call.name}   ${fmt(now-call.t0)}`,BN.x+BN.w/2,BN.y+BN.h*.25);
+ drawItems(false,true);
+}
 
 // ---------- combat trainer ----------
 const cb={s:'idle',t:[],hits:0,miss:0,end:0,rt:[],lock:null,ls:0,fx:[],y0:0,p0:0},aim={x:0,y:0,on:false};
@@ -209,7 +299,7 @@ function stopRec(){recOn=false;try{rec.stop()}catch(e){}}
 let inRec=false;
 function recFrame(now){
  // re-render a single eye at 16:9 into the record canvas, then restore display state
- const sv={ctx,P,items,EW,EH,hover,cx:cur.x,cy:cur.y,ax:aim.x,ay:aim.y};
+ const sv={ctx,P,items,BN,EW,EH,hover,cx:cur.x,cy:cur.y,ax:aim.x,ay:aim.y};
  inRec=true;ctx=rctx;EW=RW;EH=RH;
  layout(RW,RH);
  hover=sv.hover?items.find(i=>i.live&&i.label===sv.hover.label)||null:null;
@@ -219,7 +309,7 @@ function recFrame(now){
  }
  if(!aim.on){aim.x=RW/2;aim.y=RH/2}
  drawEye(0,RW,RH,0,now);
- inRec=false;ctx=sv.ctx;P=sv.P;items=sv.items;EW=sv.EW;EH=sv.EH;hover=sv.hover;cur.x=sv.cx;cur.y=sv.cy;aim.x=sv.ax;aim.y=sv.ay;
+ inRec=false;ctx=sv.ctx;P=sv.P;items=sv.items;BN=sv.BN;EW=sv.EW;EH=sv.EH;hover=sv.hover;cur.x=sv.cx;cur.y=sv.cy;aim.x=sv.ax;aim.y=sv.ay;
 }
 
 // ---------- hand input ----------
@@ -256,7 +346,7 @@ function update(now){
  let fire=false;
  if(hover&&now>cool){if(pinch&&!wasPinch)fire=true;else if(now-dwellStart>1100)fire=true}
  if(fire){hover.fn();cool=now+700;dwellStart=now;lastHover=null}
- combatUpdate(now);
+ combatUpdate(now);callTick(now);
  wasPinch=pinch;
 }
 
@@ -274,6 +364,11 @@ function drawApp(now,t,hh,mm){
  if(app==='calc'){
   cp(P.x+P.w*.3,P.y+P.h*.24,P.w*.4,P.h*.09,8);ctx.fillStyle='rgba(0,240,255,.08)';ctx.fill();ctx.strokeStyle=CY;ctx.lineWidth=1.5;ctx.stroke();
   T(calc.d.slice(0,11),.69,.285,.065,GN,'right');
+ }else if(app==='calls'){
+  T(call.err||(call.on?'ONLINE':'CONNECTING…'),.5,.34,.05,call.on?GN:MG);
+  T('CODE  '+callId.slice(4).toUpperCase(),.5,.45,.045,'#fff');
+  T('KEEP THIS PAGE OPEN TO RECEIVE CALLS',.5,.55,.03,MG);
+  T('YOUR LINK STAYS THE SAME UNTIL YOU MAKE A NEW ONE',.5,.83,.028,MG);
  }else if(app==='timer'){
   T(fmt(tm.left),.5,.4,.14,tm.done&&(now/400|0)%2?MG:YL);
  }else if(app==='sw'){
@@ -336,10 +431,11 @@ function drawPanel(now){
  drawItems(false);
  ctx.globalAlpha=1;
 }
-function drawItems(onlyOb){
+function drawItems(onlyOb,bn){
  ctx.textAlign='center';ctx.textBaseline='middle';
  for(const it of items){
-  if(onlyOb!==!!it.ob)continue;
+  if(!!bn!==!!it.bn)continue;
+  if(!bn&&onlyOb!==!!it.ob)continue;
   const hov=it===hover,cx=it.x+it.w/2,cy=it.y+it.h/2,col=it.on?GN:it.color;
   if(hov&&pinch){ctx.fillStyle='#fff';ctx.fillRect(it.x,it.y,it.w,it.h)}
   else if(hov){ctx.fillStyle='rgba(255,255,255,.2)';ctx.fillRect(it.x,it.y,it.w,it.h)}
@@ -364,6 +460,7 @@ function drawEye(ex,w,h,dx,now){
  ctx.translate(dx,0);
  if(amt>.01)drawPanel(now);
  if(!ui)drawItems(true);
+ drawBanner(w,h,now);
  drawHand(w,h,now);
  if(recOn&&!inRec){ctx.fillStyle='#f33';ctx.beginPath();ctx.arc(w/2-28,14,4,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.font=`11px ${FONT}`;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(fmt(now-recT0),w/2-20,14)}
  ctx.restore();
@@ -388,18 +485,54 @@ $('go').onclick=async()=>{
  $('msg').textContent='';split=$('splitChk').checked;
  const fs=(document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen||(()=>Promise.reject())).call(document.documentElement);
  try{audio=new(window.AudioContext||window.webkitAudioContext)();audio.resume()}catch(e){}
+ try{ra.src=SILENT;ra.play().catch(()=>{})}catch(e){}
  try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}
  try{
   stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:640},height:{ideal:480}},audio:false});
   video.srcObject=stream;await video.play();
+  try{(await navigator.mediaDevices.getUserMedia({audio:true})).getTracks().forEach(t=>t.stop())}catch(e){}
   hands=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}`});
   hands.setOptions({maxNumHands:1,modelComplexity:0,minDetectionConfidence:.6,minTrackingConfidence:.5});
   hands.onResults(onResults);
   $('go').textContent='LOADING HAND MODEL…';await hands.initialize();
   try{await fs}catch(e){}try{await screen.orientation.lock('landscape')}catch(e){}
   try{await navigator.wakeLock.request('screen')}catch(e){}
-  loadWeather();
+  loadWeather();initCalls();
   $('start').style.display='none';started=true;detectLoop();
  }catch(e){$('msg').textContent='Error: '+e.message+(location.protocol==='file:'?' (camera needs https)':'');$('go').textContent='ENTER'}
 };
+
+// ---------- call link UI + caller page ----------
+const target=new URLSearchParams(location.search).get('call');
+if(!target){
+ callId=getId();
+ $('link').textContent=location.protocol==='file:'?'Host this page (e.g. GitHub Pages) to get a link':callLink();
+ $('copy').onclick=()=>navigator.clipboard.writeText(callLink()).then(()=>{$('copy').textContent='COPIED'}).catch(()=>prompt('Copy this link',callLink()));
+ if(navigator.share)$('share').onclick=()=>navigator.share({title:'Call me on OpticsVR',url:callLink()}).catch(()=>{});else $('share').style.display='none';
+}else{
+ $('start').style.display='none';$('caller').style.display='flex';
+ let cp=null,cc=null,cm=null,tim=null,to=null;
+ const stat=t=>{$('cstat').textContent=t};
+ try{$('cname').value=localStorage.getItem('ovr-name')||''}catch(e){}
+ const cleanup=()=>{clearInterval(tim);tim=null;clearTimeout(to);if(cm){cm.getTracks().forEach(t=>t.stop());cm=null}ra.srcObject=null;const dp=cp;cp=cc=null;try{dp&&dp.destroy()}catch(e){}$('cbtns').style.display='none';$('ccall').disabled=false;$('ccall').textContent='CALL AGAIN'};
+ $('ccall').onclick=async()=>{
+  const name=$('cname').value.trim()||'Caller';try{localStorage.setItem('ovr-name',name)}catch(e){}
+  try{ra.src=SILENT;ra.play().catch(()=>{})}catch(e){}
+  if(!window.Peer){stat('Could not load the call library. Check your connection.');return}
+  $('ccall').disabled=true;stat('Allow the microphone…');
+  try{cm=await navigator.mediaDevices.getUserMedia(MICOPT)}catch(e){stat('Microphone blocked. Allow it and try again.');$('ccall').disabled=false;return}
+  stat('Connecting…');
+  cp=new Peer({config:{iceServers:ICE}});
+  cp.on('open',()=>{
+   cc=cp.call(target,cm,{metadata:{name}});stat('Ringing…');
+   to=setTimeout(()=>{stat('No answer.');const c=cc;cc=null;try{c&&c.close()}catch(e){}cleanup()},45000);
+   cc.on('stream',rs=>{clearTimeout(to);ra.srcObject=rs;ra.play().catch(()=>{});const t0=Date.now();clearInterval(tim);tim=setInterval(()=>stat('Connected  '+fmt(Date.now()-t0)),500);$('cbtns').style.display='flex'});
+   const mine=cc;mine.on('close',()=>{if(cc!==mine)return;stat('Call ended.');cleanup()});
+   mine.on('error',()=>{if(cc!==mine)return;stat('Call failed.');cleanup()});
+  });
+  cp.on('error',e=>{stat(e.type==='peer-unavailable'?'They are not online right now. Ask them to open OpticsVR, then try again.':'Connection error: '+e.type);cleanup()});
+ };
+ $('cmute').onclick=()=>{if(!cm)return;const t=cm.getAudioTracks()[0];t.enabled=!t.enabled;$('cmute').textContent=t.enabled?'MUTE':'UNMUTE'};
+ $('cend').onclick=()=>{stat('Call ended.');const c=cc;cc=null;try{c&&c.close()}catch(e){}cleanup()};
+}
 </script></body></html>
