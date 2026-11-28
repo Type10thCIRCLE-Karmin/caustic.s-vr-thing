@@ -122,7 +122,7 @@ function layout(w,h){
     B('HIGHER',.12,.65,.22,.09,CY,()=>comp.base=Math.min(COMP.maxH,comp.base+.2));
     B('LOWER',.39,.65,.22,.09,CY,()=>comp.base=Math.max(COMP.minH,comp.base-.2));
     B('STAND',.66,.65,.22,.09,YL,()=>{comp.base=0;mo.y=0;mo.v=0});
-    B(comp.sd>0?'STEPS: FWD':'STEPS: BACK',.17,.76,.3,.09,comp.sd>0?CY:MG,()=>comp.sd*=-1);
+    B(comp.sd>0?'DIR: AUTO':'DIR: FLIPPED',.17,.76,.3,.09,comp.sd>0?CY:MG,()=>comp.sd*=-1);
     B(comp.auto?'AUTO HEIGHT: ON':'AUTO HEIGHT: OFF',.53,.76,.3,.09,comp.auto?GN:MG,()=>comp.auto=!comp.auto);
    }
    else if(app==='calls'){B('COPY LINK',.17,.64,.3,.11,CY,copyLink);B('NEW LINK',.53,.64,.3,.11,MG,newLink)}
@@ -353,7 +353,7 @@ function recFrame(now){
 
 // ---------- companion (three.js, loaded only when summoned) ----------
 // Put your model next to index.html as companion.glb. Tweak these if she looks too big/small, faces backwards, or drifts against the room.
-const COMP={url:'companion.glb',height:1.7,flip:false,hfov:60,eye:1.5,stride:.6,minH:-1.4,maxH:1.5,minDist:.3,look:1,walkV:.65,
+const COMP={url:'companion.glb',height:1.7,flip:false,hfov:60,eye:1.5,stride:2.2,minH:-1.4,maxH:1.5,minDist:.3,look:1,walkV:.65,
  holo:[.25,.85,1],glitchCol:[1,.15,.55],alpha:.82};   // construct look: holo = main tint (r,g,b 0-1), glitchCol = tear colour, alpha = body opacity
 const comp={on:false,st:'',T:null,real:false,mode:'wander',views:{},pos:{x:0,z:-2.5},yaw:0,tgt:null,wait:0,moving:false,faceUntil:0,actUntil:0,say:'',sayUntil:0,gaze:0,cool:0,last:0,tm:0,acts:{},playing:null,mixer:null,ph:null,
  cx:0,cz:0,tx:0,tz:0,sd:1,base:0,dy:0,auto:true,raw:0,contact:0,gs:null,gt:0,scool:{},act:'wave',bn:null,pw:0,pk:null,pb:null,ly:0,lp:0,_e:null,_q:null,vx:0,vz:0,hv:0,v:0,yv:0,mv:false,nearF:false,dis:1,dying:false,gNext:0,gUntil:0,gl:.06,U:null,sh:null};
@@ -412,16 +412,38 @@ const LINES=['hey, you found me','over here','what are you looking at?','boo','m
 let upv=null;
 addEventListener('deviceorientation',e=>{if(e.beta==null||e.gamma==null)return;const k=Math.PI/180,b=e.beta*k,g=e.gamma*k;
  upv=[-Math.cos(b)*Math.sin(g),Math.sin(b),Math.cos(b)*Math.cos(g)]},true);
-const mo={v:0,y:0,t:0,calm:0,lp:0,avg:0,n:0,vt:-1e9},sp={avg:9.81,last:0,walk:-1e9};
+const mo={v:0,y:0,t:0,calm:0,lp:0,avg:0,n:0,vt:-1e9,g:null,Srr:0,Sff:0,Srf:0,Cr:0,Cf:0,dr:0,df:1,streak:0},sp={avg:9.81,last:0,walk:-1e9};
 addEventListener('devicemotion',e=>{
  const a=e.accelerationIncludingGravity,now=performance.now(),dt=Math.min(.05,(now-mo.t)/1000);mo.t=now;
  if(!comp.on||!a||a.x==null||dt<=0)return;
  // footsteps
  const m=Math.hypot(a.x,a.y,a.z);sp.avg+=(m-sp.avg)*.05;
- // a footstep = an acceleration spike while you are not moving up/down; a 2nd spike within 1.2 s confirms it (lone bumps are ignored)
+ // --- which way are you moving? Track the horizontal acceleration (relative to where the camera points) and find its main axis.
+ // Forward/back/sideways/diagonal all fall out of that axis; the sign comes from how it lines up with the vertical heel-strike bump.
+ if(upv){
+  const gv=mo.g||(mo.g=[a.x,a.y,a.z]),ka=Math.min(1,dt*2.5);gv[0]+=(a.x-gv[0])*ka;gv[1]+=(a.y-gv[1])*ka;gv[2]+=(a.z-gv[2])*ka;
+  const lx=a.x-gv[0],ly=a.y-gv[1],lz=a.z-gv[2],u=upv,fn=Math.sqrt(Math.max(0,1-u[2]*u[2]));
+  if(fn>.35){   // not pointing straight up/down
+   const f=[u[2]*u[0]/fn,u[2]*u[1]/fn,(u[2]*u[2]-1)/fn],r=[f[1]*u[2]-f[2]*u[1],f[2]*u[0]-f[0]*u[2],f[0]*u[1]-f[1]*u[0]];
+   const ar=lx*r[0]+ly*r[1]+lz*r[2],af=lx*f[0]+ly*f[1]+lz*f[2],av=lx*u[0]+ly*u[1]+lz*u[2],kk=Math.min(1,dt/.8);
+   mo.Srr+=(ar*ar-mo.Srr)*kk;mo.Sff+=(af*af-mo.Sff)*kk;mo.Srf+=(ar*af-mo.Srf)*kk;mo.Cr+=(av*ar-mo.Cr)*kk;mo.Cf+=(av*af-mo.Cf)*kk;
+  }
+ }
+ // a footstep = an acceleration spike while you are not moving up/down; a 2nd spike within 1.2 s confirms it (a strong lone one counts too)
  if(m-sp.avg>2.2&&now-sp.last>350&&Math.abs(mo.v)<.25&&now-mo.vt>600){
-  const prime=now-sp.last<1200;sp.last=now;
-  if(prime){sp.walk=now;const h=hShow*Math.PI/180,L=COMP.stride*comp.sd;comp.tx+=L*Math.sin(h);comp.tz-=L*Math.cos(h)}
+  const dtp=now-sp.last,prime=true;sp.last=now;   // every confirmed spike is a step, so ONE real step already moves you
+  
+  if(prime){
+   sp.walk=now;mo.streak=dtp<900?Math.min(6,mo.streak+1):1;
+   const d=mo.Srr-mo.Sff,rr=Math.hypot(d,2*mo.Srf),l1=(mo.Srr+mo.Sff+rr)/2,l2=(mo.Srr+mo.Sff-rr)/2;
+   if(l1>.04&&l1/(l2+1e-6)>1.5){   // clear travel axis (else keep the last direction)
+    const al=.5*Math.atan2(2*mo.Srf,d);let vr=Math.cos(al),vf=Math.sin(al);
+    const s=(mo.Cr*vr+mo.Cf*vf<0?1:-1)*comp.sd;vr*=s;vf*=s;mo.dr+=(vr-mo.dr)*.5;mo.df+=(vf-mo.df)*.5;
+   }
+   const n=Math.hypot(mo.dr,mo.df)||1,H=hShow*Math.PI/180+Math.atan2(mo.dr/n,mo.df/n);
+   const L=Math.min(3.5,COMP.stride*Math.max(.8,Math.min(1.3,(m-sp.avg)/3))*(1+.08*mo.streak));   // harder steps and a longer streak = bigger strides
+   comp.tx+=L*Math.sin(H);comp.tz-=L*Math.cos(H);
+  }
  }
  // crouch / rise
  if(!comp.auto||!upv)return;
@@ -435,6 +457,7 @@ addEventListener('devicemotion',e=>{
  mo.y=Math.max(-.9,Math.min(.6,mo.y+mo.v*dt));if(Math.abs(mo.v)>.15)mo.vt=now;
 });
 
+function compDir(){const a=Math.atan2(mo.dr,mo.df)*180/Math.PI,n=Math.abs(a);return(n<25?'FORWARD':n>155?'BACKWARD':n<65?(a>0?'FWD-RIGHT':'FWD-LEFT'):n>115?(a>0?'BACK-RIGHT':'BACK-LEFT'):(a>0?'RIGHT':'LEFT'))+' '+Math.round(a)+'°'}
 function compPlaceholder(T){
  const g=new T.Group(),m=new T.MeshStandardMaterial({color:0xdddddd,roughness:.55,emissive:0x113344}),acc=new T.MeshStandardMaterial({color:0x66ffee,emissive:0x22aa99});
  const add=(geo,mat,x,y,z,par)=>{const o=new T.Mesh(geo,mat);o.position.set(x,y,z);(par||g).add(o);return o};
@@ -505,7 +528,7 @@ function compPlay(n){
 function compToggle(){
  if(comp.on){comp.dying=!comp.dying;return}   // dissolve out; compFrame switches her off when it finishes
  compInit().then(ok=>{if(ok){
-  comp.cx=comp.tx=0;comp.cz=comp.tz=0;comp.base=0;comp.dy=0;mo.y=0;mo.v=0;comp.vx=comp.vz=comp.hv=comp.v=comp.yv=0;comp.nearF=false;comp.mv=false;
+  comp.cx=comp.tx=0;comp.cz=comp.tz=0;comp.base=0;comp.dy=0;mo.y=0;mo.v=0;comp.vx=comp.vz=comp.hv=comp.v=comp.yv=0;comp.nearF=false;comp.mv=false;mo.dr=0;mo.df=1;mo.streak=0;
   const h=hShow*Math.PI/180;comp.pos={x:2.5*Math.sin(h),z:-2.5*Math.cos(h)};comp.tgt=null;comp.wait=1;comp.last=0;comp.dis=1;comp.dying=false;comp.gUntil=performance.now()+700;comp.on=true}});
 }
 function compCmd(m){
@@ -547,7 +570,7 @@ function compFrame(now){
  }
  // your steps and your height glide on critically-damped springs (no teleporting, no frame-rate dependence)
  const sd=(x,v,t,w)=>{const e=Math.exp(-w*dt),d=x-t,u=(v+w*d)*dt;return[t+(d+u)*e,(v-w*u)*e]};
- let r=sd(comp.cx,comp.vx,comp.tx,7);comp.cx=r[0];comp.vx=r[1];r=sd(comp.cz,comp.vz,comp.tz,7);comp.cz=r[0];comp.vz=r[1];
+ let r=sd(comp.cx,comp.vx,comp.tx,4.5);comp.cx=r[0];comp.vx=r[1];r=sd(comp.cz,comp.vz,comp.tz,4.5);comp.cz=r[0];comp.vz=r[1];
  if(comp.auto)mo.y*=Math.exp(-dt/40);else{mo.y=0;mo.v=0}   // sensor height fades back slowly so drift can't pile up (HIGHER/LOWER buttons are permanent)
  r=sd(comp.dy,comp.hv,Math.max(COMP.minH,Math.min(COMP.maxH,comp.base+mo.y)),9);comp.dy=r[0];comp.hv=r[1];
  const ey=COMP.eye+comp.dy;
@@ -673,7 +696,7 @@ function drawApp(now,t,hh,mm){
   T(calc.d.slice(0,11),.69,.285,.065,GN,'right');
  }else if(app==='companion'){
   T(comp.st||(comp.on?(comp.real?'ONLINE':'ONLINE (PLACEHOLDER, NO companion.glb)'):'OFFLINE'),.5,.32,.035,comp.on?GN:MG);
-  T(`EYE ${(COMP.eye+comp.dy).toFixed(2)}m   MODEL ${comp.raw.toFixed(2)}u→${COMP.height}m   CONTACT ${Math.round(comp.contact*100)}%`,.5,.9,.03,CY);
+  T(`EYE ${(COMP.eye+comp.dy).toFixed(2)}m   MODEL ${comp.raw.toFixed(2)}u→${COMP.height}m   CONTACT ${Math.round(comp.contact*100)}%`,.5,.9,.03,CY);T('MOVE '+compDir(),.5,.95,.03,CY);
   T('LOOK/PINCH A SPOT  WAVE  THUMBS UP',.5,.96,.026,MG);
  }else if(app==='calls'){
   T(call.err||(call.on?'ONLINE':'CONNECTING…'),.5,.34,.05,call.on?GN:MG);
