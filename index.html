@@ -118,7 +118,12 @@ function layout(w,h){
    }else if(app==='combat'){if(run)B('END',.8,.025,.17,.085,MG,()=>cb.s='done');else B(cb.s==='done'?'AGAIN':'START',.38,.76,.24,.12,GN,startCombat)}
    else if(app==='companion'){
     B(comp.on?'DISMISS':'SUMMON',.17,.4,.3,.11,comp.on?MG:GN,compToggle);B('COME HERE',.53,.4,.3,.11,CY,()=>compCmd('come'));
-    B('WANDER',.17,.56,.3,.11,comp.mode==='wander'?GN:CY,()=>compCmd('wander'));B('STAY',.53,.56,.3,.11,comp.mode==='stay'?GN:CY,()=>compCmd('stay'));
+    B('WANDER',.17,.53,.3,.1,comp.mode==='wander'?GN:CY,()=>compCmd('wander'));B('STAY',.53,.53,.3,.1,comp.mode==='stay'?GN:CY,()=>compCmd('stay'));
+    B('HIGHER',.12,.65,.22,.09,CY,()=>comp.base=Math.min(COMP.maxH,comp.base+.2));
+    B('LOWER',.39,.65,.22,.09,CY,()=>comp.base=Math.max(COMP.minH,comp.base-.2));
+    B('STAND',.66,.65,.22,.09,YL,()=>{comp.base=0;mo.y=0;mo.v=0});
+    B(comp.sd>0?'STEPS: FWD':'STEPS: BACK',.17,.76,.3,.09,comp.sd>0?CY:MG,()=>comp.sd*=-1);
+    B(comp.auto?'AUTO HEIGHT: ON':'AUTO HEIGHT: OFF',.53,.76,.3,.09,comp.auto?GN:MG,()=>comp.auto=!comp.auto);
    }
    else if(app==='calls'){B('COPY LINK',.17,.64,.3,.11,CY,copyLink);B('NEW LINK',.53,.64,.3,.11,MG,newLink)}
    else if(app==='timer'){
@@ -348,9 +353,39 @@ function recFrame(now){
 
 // ---------- companion (three.js, loaded only when summoned) ----------
 // Put your model next to index.html as companion.glb. Tweak these if she looks too big/small, faces backwards, or drifts against the room.
-const COMP={url:'companion.glb',height:1.7,flip:false,hfov:60,eye:1.5};
-const comp={on:false,st:'',T:null,real:false,mode:'wander',views:{},pos:{x:0,z:-2.5},yaw:0,tgt:null,wait:0,moving:false,faceUntil:0,actUntil:0,say:'',sayUntil:0,gaze:0,cool:0,last:0,tm:0,acts:{},playing:null,mixer:null,ph:null};
+const COMP={url:'companion.glb',height:1.7,flip:false,hfov:60,eye:1.5,stride:.6,minH:-1,maxH:1.5,minDist:.22};
+const comp={on:false,st:'',T:null,real:false,mode:'wander',views:{},pos:{x:0,z:-2.5},yaw:0,tgt:null,wait:0,moving:false,faceUntil:0,actUntil:0,say:'',sayUntil:0,gaze:0,cool:0,last:0,tm:0,acts:{},playing:null,mixer:null,ph:null,
+ cx:0,cz:0,tx:0,tz:0,sd:1,base:0,dy:0,auto:true,raw:0,contact:0};
 const LINES=['hey, you found me','over here','what are you looking at?','boo','miss me?','nice optics','follow me','hi hi'];
+
+// --- your position: step counter (horizontal) + short-term accelerometer height (vertical)
+let upv=null;
+addEventListener('deviceorientation',e=>{if(e.beta==null||e.gamma==null)return;const k=Math.PI/180,b=e.beta*k,g=e.gamma*k;
+ upv=[-Math.cos(b)*Math.sin(g),Math.sin(b),Math.cos(b)*Math.cos(g)]},true);
+const mo={v:0,y:0,t:0,calm:0,lp:0,avg:0,n:0},sp={avg:9.81,last:0};
+addEventListener('devicemotion',e=>{
+ const a=e.accelerationIncludingGravity,now=performance.now(),dt=Math.min(.05,(now-mo.t)/1000);mo.t=now;
+ if(!comp.on||!a||a.x==null||dt<=0)return;
+ // footsteps
+ const m=Math.hypot(a.x,a.y,a.z);sp.avg+=(m-sp.avg)*.05;
+ if(m-sp.avg>2.2&&now-sp.last>350&&Math.abs(mo.v)<.25){
+  sp.last=now;const h=hShow*Math.PI/180,L=COMP.stride*comp.sd;
+  comp.tx+=L*Math.sin(h);comp.tz-=L*Math.cos(h);
+  const dx=comp.tx-comp.pos.x,dz=comp.tz-comp.pos.z,dd=Math.hypot(dx,dz)||1;
+  const md=COMP.eye+comp.dy<1.3?COMP.minDist:.6;   // low (crouched) you may get right up to her; standing you stop at arm's length
+  if(dd<md){comp.tx=comp.pos.x+dx/dd*md;comp.tz=comp.pos.z+dz/dd*md}   // can't walk through her
+ }
+ // crouch / rise
+ if(!comp.auto||!upv)return;
+ const d=a.x*upv[0]+a.y*upv[1]+a.z*upv[2];
+ mo.avg+=(d-mo.avg)*.02;mo.n++;if(mo.n<60)return;
+ const av=(mo.avg<0?-d:d)-9.81;
+ mo.lp+=(Math.abs(av)-mo.lp)*.1;
+ if(mo.lp<.3){mo.calm+=dt;if(mo.calm>.2)mo.v=0}else mo.calm=0;
+ mo.v+=av*dt;mo.v*=1-Math.min(1,.5*dt);
+ mo.y=Math.max(-.9,Math.min(.6,mo.y+mo.v*dt));
+});
+
 function compPlaceholder(T){
  const g=new T.Group(),m=new T.MeshStandardMaterial({color:0xdddddd,roughness:.55,emissive:0x113344}),acc=new T.MeshStandardMaterial({color:0x66ffee,emissive:0x22aa99});
  const add=(geo,mat,x,y,z,par)=>{const o=new T.Mesh(geo,mat);o.position.set(x,y,z);(par||g).add(o);return o};
@@ -374,8 +409,11 @@ async function compInit(){
   catch(e){model=compPlaceholder(T);comp.real=false;comp.ph=model}
   model.traverse(o=>{if(o.isMesh)o.frustumCulled=false});
   const inner=new T.Group();inner.add(model);g.add(inner);comp.inner=inner;if(COMP.flip)inner.rotation.y=Math.PI;
-  const box=new T.Box3().setFromObject(model),sz=box.getSize(new T.Vector3());
-  model.scale.multiplyScalar(COMP.height/(sz.y||1));box.setFromObject(model);const c=box.getCenter(new T.Vector3());
+  // measure the mesh itself (bones and helper nodes are ignored), then scale to COMP.height metres
+  model.updateMatrixWorld(true);
+  const box=new T.Box3().setFromObject(model,true),sz=box.getSize(new T.Vector3());comp.raw=sz.y;
+  model.scale.multiplyScalar(COMP.height/(sz.y||1));model.updateMatrixWorld(true);
+  box.setFromObject(model,true);const c=box.getCenter(new T.Vector3());
   model.position.x-=c.x;model.position.y-=box.min.y;model.position.z-=c.z;
   if(clips.length){
    comp.mixer=new T.AnimationMixer(model);const pick=re=>clips.find(k=>re.test(k.name)),mk=k=>k?comp.mixer.clipAction(k):null;
@@ -391,40 +429,50 @@ function compPlay(n){
 }
 function compToggle(){
  if(comp.on){comp.on=false;comp.last=0;return}
- compInit().then(ok=>{if(ok){const h=hShow*Math.PI/180;comp.pos={x:2.5*Math.sin(h),z:-2.5*Math.cos(h)};comp.tgt=null;comp.wait=1;comp.last=0;comp.on=true}});
+ compInit().then(ok=>{if(ok){
+  comp.cx=comp.tx=0;comp.cz=comp.tz=0;comp.base=0;comp.dy=0;mo.y=0;mo.v=0;
+  const h=hShow*Math.PI/180;comp.pos={x:2.5*Math.sin(h),z:-2.5*Math.cos(h)};comp.tgt=null;comp.wait=1;comp.last=0;comp.on=true}});
 }
 function compCmd(m){
  comp.mode=m;comp.tgt=null;comp.wait=0;
- if(m==='come'){const h=hShow*Math.PI/180;comp.tgt={x:1.3*Math.sin(h),z:-1.3*Math.cos(h)}}
+ if(m==='come'){const h=hShow*Math.PI/180;comp.tgt={x:comp.cx+1.3*Math.sin(h),z:comp.cz-1.3*Math.cos(h)}}
 }
-function segDist(a,b){const dx=b.x-a.x,dz=b.z-a.z,l=dx*dx+dz*dz||1,t=Math.max(0,Math.min(1,-(a.x*dx+a.z*dz)/l));return Math.hypot(a.x+dx*t,a.z+dz*t)}
+function segDist(a,b){const ax=a.x-comp.cx,az=a.z-comp.cz,dx=b.x-a.x,dz=b.z-a.z,l=dx*dx+dz*dz||1,t=Math.max(0,Math.min(1,-(ax*dx+az*dz)/l));return Math.hypot(ax+dx*t,az+dz*t)}
 function compPick(){
- let t;for(let i=0;i<8;i++){const a=Math.random()*6.2832,r=1.8+Math.random()*1.7;t={x:r*Math.sin(a),z:-r*Math.cos(a)};if(segDist(comp.pos,t)>.9)break}
+ let t;for(let i=0;i<8;i++){const a=Math.random()*6.2832,r=1.8+Math.random()*1.7;t={x:comp.cx+r*Math.sin(a),z:comp.cz-r*Math.cos(a)};if(segDist(comp.pos,t)>.9)break}
  return t;
 }
 function compRender(key,w,h){
  const T=comp.T;let v=comp.views[key];
  if(!v){const r=new T.WebGLRenderer({alpha:true,antialias:false,powerPreference:'low-power'});r.setPixelRatio(1);r.setClearColor(0x000000,0);v=comp.views[key]={r,cam:new T.PerspectiveCamera(50,1,.05,60),w:0,h:0,pr:{ok:false}}}
  if(v.w!==w||v.h!==h){v.r.setSize(w,h,false);v.cam.aspect=w/h;v.cam.fov=2*Math.atan(Math.tan(COMP.hfov*Math.PI/360)/(w/h))*180/Math.PI;v.cam.updateProjectionMatrix();v.w=w;v.h=h}
- v.cam.rotation.order='YXZ';v.cam.position.set(0,COMP.eye,0);v.cam.rotation.set(pShow*Math.PI/180,-hShow*Math.PI/180,0);
+ v.cam.rotation.order='YXZ';v.cam.position.set(comp.cx,COMP.eye+comp.dy,comp.cz);v.cam.rotation.set(pShow*Math.PI/180,-hShow*Math.PI/180,0);
  v.r.render(comp.scene,v.cam);
  const p=comp.pos,fv=new T.Vector3(p.x,0,p.z).project(v.cam),hv=new T.Vector3(p.x,1.75,p.z).project(v.cam);
  const hy=(1-hv.y)/2*h,fy=(1-fv.y)/2*h;
- v.pr={ok:fv.z<1&&hv.z<1,x:(hv.x+1)/2*w,hy,fy,hw:Math.max(10,(fy-hy)*.18),da:wrap(Math.atan2(p.x,-p.z)*180/Math.PI-hShow)};
+ v.pr={ok:fv.z<1&&hv.z<1,x:(hv.x+1)/2*w,hy,fy,hw:Math.max(10,Math.abs(fy-hy)*.18),da:wrap(Math.atan2(p.x-comp.cx,-(p.z-comp.cz))*180/Math.PI-hShow)};
 }
 function compReact(now){comp.say=LINES[(Math.random()*LINES.length)|0];comp.sayUntil=now+2600;comp.faceUntil=now+3200;comp.actUntil=now+2200}
 function compFrame(now){
  if(!comp.on||!comp.T)return;
  const dt=Math.min(.1,(now-(comp.last||now))/1000);comp.last=now;comp.tm+=dt;
  const p=comp.pos,reacting=now<comp.faceUntil;
- if(comp.mode==='wander'&&!comp.tgt){if(comp.wait>0)comp.wait-=dt;else comp.tgt=compPick()}
+ // smooth your steps; sensor height fades back over ~15 s so drift can't pile up (HIGHER/LOWER buttons are permanent)
+ const k=Math.min(1,dt*6);comp.cx+=(comp.tx-comp.cx)*k;comp.cz+=(comp.tz-comp.cz)*k;
+ if(comp.auto)mo.y*=1-Math.min(1,dt/15);else{mo.y=0;mo.v=0}
+ comp.dy+=(Math.max(COMP.minH,Math.min(COMP.maxH,comp.base+mo.y))-comp.dy)*.25;
+ // contact 0..1: how close your face is to her torso (belly height ~0.75-1.3 m). Read comp.contact for haptics later; nothing is connected.
+ const dc=Math.hypot(comp.cx-p.x,comp.cz-p.z),ey=COMP.eye+comp.dy,near=dc<1;
+ comp.contact=ey>.7&&ey<1.3?Math.max(0,Math.min(1,(.45-dc)/(.45-COMP.minDist))):0;
+ if(near)comp.tgt=null;   // she stands still and faces you when you're close
+ if(comp.mode==='wander'&&!comp.tgt&&!near){if(comp.wait>0)comp.wait-=dt;else comp.tgt=compPick()}
  comp.moving=false;let want=comp.yaw;
  if(comp.tgt&&!reacting){
   const dx=comp.tgt.x-p.x,dz=comp.tgt.z-p.z,d=Math.hypot(dx,dz);
   if(d<.08){comp.tgt=null;comp.wait=1+Math.random()*3}
   else{const st=Math.min(d,.65*dt);p.x+=dx/d*st;p.z+=dz/d*st;want=Math.atan2(dx,dz);comp.moving=true}
  }
- if(reacting||(!comp.moving&&comp.mode!=='wander'))want=Math.atan2(-p.x,-p.z);
+ if(reacting||near||(!comp.moving&&comp.mode!=='wander'))want=Math.atan2(comp.cx-p.x,comp.cz-p.z);
  let da=want-comp.yaw;da=Math.atan2(Math.sin(da),Math.cos(da));comp.yaw+=da*Math.min(1,dt*6);
  comp.group.position.set(p.x,0,p.z);comp.group.rotation.y=comp.yaw;
  const acting=now<comp.actUntil;
@@ -435,7 +483,7 @@ function compFrame(now){
   comp.inner.position.y=(mv?Math.abs(Math.sin(comp.tm*8))*.03:Math.sin(comp.tm*1.6)*.004)+hop;
   comp.inner.rotation.z=mv?Math.sin(comp.tm*4)*.04:Math.sin(comp.tm*1.2)*.01;comp.inner.rotation.x=mv?.05:0}
  compRender('eye',EW,EH);
- const pr=comp.views.eye.pr,inR=(x,y)=>pr.ok&&Math.abs(x-pr.x)<pr.hw*1.2&&y>pr.hy-pr.hw*.6&&y<pr.fy;
+ const pr=comp.views.eye.pr,inR=(x,y)=>pr.ok&&Math.abs(x-pr.x)<pr.hw*1.2&&y>Math.min(pr.hy,pr.fy)-pr.hw*.6&&y<Math.max(pr.hy,pr.fy);
  if(inR(EW/2,EH/2)){comp.gaze+=dt;if(comp.gaze>1.3&&now>comp.cool){compReact(now);comp.cool=now+8000;comp.gaze=0}}else comp.gaze=0;
  if(hand&&now-lastSeen<400&&pinch&&!wasPinch&&!hover&&inR(cur.x,cur.y))compReact(now);
 }
@@ -508,7 +556,8 @@ function drawApp(now,t,hh,mm){
   T(calc.d.slice(0,11),.69,.285,.065,GN,'right');
  }else if(app==='companion'){
   T(comp.st||(comp.on?(comp.real?'ONLINE':'ONLINE (PLACEHOLDER, NO companion.glb)'):'OFFLINE'),.5,.32,.035,comp.on?GN:MG);
-  T('LOOK AT HER OR PINCH ON HER TO INTERACT',.5,.76,.03,MG);T('TURN YOUR HEAD TO FOLLOW HER',.5,.83,.03,MG);
+  T(`EYE ${(COMP.eye+comp.dy).toFixed(2)}m   MODEL ${comp.raw.toFixed(2)}u→${COMP.height}m   CONTACT ${Math.round(comp.contact*100)}%`,.5,.9,.03,CY);
+  T('STEP TO WALK  /  CROUCH OR HIGHER/LOWER FOR HEIGHT',.5,.96,.026,MG);
  }else if(app==='calls'){
   T(call.err||(call.on?'ONLINE':'CONNECTING…'),.5,.34,.05,call.on?GN:MG);
   T('CODE  '+callId.slice(4),.5,.45,.045,'#fff');
@@ -597,6 +646,28 @@ function drawHand(w,h,now){
  if(hover&&!pinch){const p=Math.min(1,(now-dwellStart)/1100);ctx.beginPath();ctx.arc(cur.x,cur.y,18,-Math.PI/2,-Math.PI/2+p*Math.PI*2);ctx.strokeStyle=MG;ctx.stroke()}
  if(fistStart){const p=Math.min(1,(now-fistStart)/1000);ctx.beginPath();ctx.arc(cur.x,cur.y,26,-Math.PI/2,-Math.PI/2+p*Math.PI*2);ctx.strokeStyle='#fff';ctx.stroke()}
 }
+// hand occlusion: build a mask from the hand landmarks (fingers, palm, forearm) and redraw the real camera pixels inside it, on top of her
+const hm=document.createElement('canvas'),hmc=hm.getContext('2d');
+function drawHandOver(w,h,now,dx){
+ if(!comp.on||!(hand&&now-lastSeen<400)||video.readyState<2)return;
+ if(hm.width!==w||hm.height!==h){hm.width=w;hm.height=h}
+ const L=hand.map(p=>toView(p,w,h)),pl=Math.hypot(L[0].x-L[9].x,L[0].y-L[9].y)||1;
+ hmc.globalCompositeOperation='source-over';hmc.clearRect(0,0,w,h);
+ hmc.strokeStyle=hmc.fillStyle='#fff';hmc.lineCap=hmc.lineJoin='round';
+ const ux=(L[0].x-L[9].x)/pl,uy=(L[0].y-L[9].y)/pl,fa={x:L[0].x+ux*pl*1.4,y:L[0].y+uy*pl*1.4};
+ const pass=(k,a)=>{
+  hmc.globalAlpha=a;
+  hmc.lineWidth=pl*.5*k;hmc.beginPath();hmc.moveTo(L[0].x,L[0].y);hmc.lineTo(fa.x,fa.y);hmc.stroke();   // forearm
+  hmc.lineWidth=pl*.26*k;
+  hmc.beginPath();for(const b of BONES){hmc.moveTo(L[b[0]].x,L[b[0]].y);for(let i=1;i<b.length;i++)hmc.lineTo(L[b[i]].x,L[b[i]].y)}hmc.stroke();   // fingers
+  hmc.beginPath();[0,1,5,9,13,17].forEach((i,n)=>n?hmc.lineTo(L[i].x,L[i].y):hmc.moveTo(L[i].x,L[i].y));hmc.closePath();hmc.fill();   // palm
+ };
+ pass(1.3,.35);pass(1,1);   // soft rim, then solid core
+ hmc.globalAlpha=1;hmc.globalCompositeOperation='source-in';
+ const vw=video.videoWidth,vh=video.videoHeight,s=Math.max(w/vw,h/vh);
+ hmc.drawImage(video,(w-vw*s)/2,(h-vh*s)/2,vw*s,vh*s);
+ ctx.drawImage(hm,-dx,0);   // -dx cancels the stereo shift so the hand lines up with the camera image
+}
 function drawEye(ex,w,h,dx,now){
  ctx.save();ctx.beginPath();ctx.rect(ex,0,w,h);ctx.clip();ctx.translate(ex,0);
  ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
@@ -604,6 +675,7 @@ function drawEye(ex,w,h,dx,now){
  if(tint){ctx.fillStyle=`rgba(20,0,40,${.25+.2*amt})`;ctx.fillRect(0,0,w,h)}
  ctx.translate(dx,0);
  drawComp(w,h,now);
+ drawHandOver(w,h,now,dx);
  if(amt>.01)drawPanel(now);
  if(!ui)drawItems(true);
  drawBanner(w,h,now);
@@ -632,7 +704,7 @@ $('go').onclick=async()=>{
  const fs=(document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen||(()=>Promise.reject())).call(document.documentElement);
  try{audio=new(window.AudioContext||window.webkitAudioContext)();audio.resume()}catch(e){}
  try{ra.src=SILENT;ra.play().catch(()=>{})}catch(e){}
- try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}
+ try{await Promise.all([window.DeviceOrientationEvent,window.DeviceMotionEvent].map(E=>E&&E.requestPermission?E.requestPermission().catch(()=>{}):0))}catch(e){}
  try{
   stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:640},height:{ideal:480}},audio:false});
   video.srcObject=stream;await video.play();
