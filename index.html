@@ -353,9 +353,9 @@ function recFrame(now){
 
 // ---------- companion (three.js, loaded only when summoned) ----------
 // Put your model next to index.html as companion.glb. Tweak these if she looks too big/small, faces backwards, or drifts against the room.
-const COMP={url:'companion.glb',height:1.7,flip:false,hfov:60,eye:1.5,stride:.6,minH:-1.4,maxH:1.5,minDist:.22};
+const COMP={url:'companion.glb',height:1.7,flip:false,hfov:60,eye:1.5,stride:.6,minH:-1.4,maxH:1.5,minDist:.22,look:1};
 const comp={on:false,st:'',T:null,real:false,mode:'wander',views:{},pos:{x:0,z:-2.5},yaw:0,tgt:null,wait:0,moving:false,faceUntil:0,actUntil:0,say:'',sayUntil:0,gaze:0,cool:0,last:0,tm:0,acts:{},playing:null,mixer:null,ph:null,
- cx:0,cz:0,tx:0,tz:0,sd:1,base:0,dy:0,auto:true,raw:0,contact:0,gs:null,gt:0,scool:{},act:'wave',bn:null};
+ cx:0,cz:0,tx:0,tz:0,sd:1,base:0,dy:0,auto:true,raw:0,contact:0,gs:null,gt:0,scool:{},act:'wave',bn:null,pw:0,pk:null,pb:null,ly:0,lp:0,_e:null,_q:null};
 // body spots: look at one for ~1 s (or pinch it) and she reacts. Bones come from the .glb (names below); placeholder uses height fractions f.
 // r = spot radius in metres, dwell = seconds of gaze needed, act = wave | giggle | shy | happy. Edit lines freely.
 const SPOTS=[
@@ -366,6 +366,31 @@ const SPOTS=[
  {id:'rhand',bone:'RightHand',f:.45,r:.1,dwell:.9,act:'wave',lines:['high five?','hi hand','ooh']},
  {id:'lfoot',bone:'LeftFoot',f:.04,r:.1,dwell:1.0,act:'giggle',lines:['ticklish!','hey, my feet','hehe']},
  {id:'rfoot',bone:'RightFoot',f:.04,r:.1,dwell:1.0,act:'giggle',lines:['ticklish!','hey, my feet','hehe']}];
+// bone poses (Euler XYZ radians added on top of whatever animation is playing, in each bone's local space; rest pose has no bone rotation).
+// Arm angles were solved with forward kinematics on her skeleton so the hand lands at her chin / mouth. Tweak numbers to taste.
+const POSE={
+ shy:{Head:[.22,-.4,.1],Neck:[.1,-.15,0],Chest:[.05,0,0],RightUpperArm:[-1.5,.3,.8],RightLowerArm:[-2,.6,0]},
+ giggle:{Head:[.1,0,0],RightUpperArm:[-1.6,.3,.9],RightLowerArm:[-1.8,.6,0]},
+ happy:{Head:[-.15,0,0],Chest:[-.1,0,0],LeftUpperArm:[0,0,2.5],RightUpperArm:[0,0,-2.5],LeftLowerArm:[0,0,.2],RightLowerArm:[0,0,-.2]}};
+const POSEBONES=['Head','Neck','Chest','Spine','LeftUpperArm','LeftLowerArm','RightUpperArm','RightLowerArm'];
+// undo last frame's pose before the animation mixer runs (so bones the clip doesn't animate don't accumulate)
+function compPoseRestore(){if(!comp.pb)return;for(const n in comp.pb){const e=comp.pb[n];e.b.quaternion.copy(e.pre)}}
+function compPoseApply(dt,acting){
+ if(!comp.pb)return;
+ if(acting&&POSE[comp.act])comp.pk=comp.act;
+ comp.pw+=((acting&&POSE[comp.act]?1:0)-comp.pw)*Math.min(1,dt*8);
+ // she looks at you: head + neck follow your position, within limits, fading out while she poses or has her back to you
+ const p=comp.pos;let a=Math.atan2(comp.cx-p.x,comp.cz-p.z)-comp.yaw;a=Math.atan2(Math.sin(a),Math.cos(a));
+ const dist=Math.hypot(comp.cx-p.x,comp.cz-p.z),elev=Math.atan2(COMP.eye+comp.dy-COMP.height*.93,Math.max(.3,dist)),k=Math.min(1,dt*5);
+ comp.ly+=((Math.abs(a)<1.8?Math.max(-1,Math.min(1,a))*.75:0)*COMP.look-comp.ly)*k;
+ comp.lp+=(Math.max(-.45,Math.min(.45,-elev))*COMP.look-comp.lp)*k;
+ const d={},add=(n,x,y,z)=>{const e=d[n]||(d[n]=[0,0,0]);e[0]+=x;e[1]+=y;e[2]+=z},lk=1-comp.pw,w=comp.pw;
+ add('Head',comp.lp*.6*lk,comp.ly*.6*lk,0);add('Neck',comp.lp*.4*lk,comp.ly*.4*lk,0);
+ const P=comp.acts[comp.pk]?null:POSE[comp.pk];   // real clip for this reaction -> no procedural pose on top
+ if(P&&w>.01){for(const n in P)add(n,P[n][0]*w,P[n][1]*w,P[n][2]*w);
+  if(comp.pk==='giggle'){add('Chest',0,0,Math.sin(comp.tm*14)*.05*w);add('Spine',Math.sin(comp.tm*14+1)*.03*w,0,0);add('Head',0,0,Math.sin(comp.tm*9)*.1*w)}}
+ for(const n in comp.pb){const e=comp.pb[n];e.pre.copy(e.b.quaternion);const v=d[n];if(v){comp._e.set(v[0],v[1],v[2],'XYZ');e.b.quaternion.multiply(comp._q.setFromEuler(comp._e))}}
+}
 const R={wave:{lines:['hi!','hey you','hello!','hi hi'],act:'wave'},thumb:{lines:['thanks!','yay','aww, thank you'],act:'happy'}};
 function compSpotAt(v,x,y){let best=null,bd=9;if(!v||!v.sp)return null;for(const q of v.sp){if(!q.ok)continue;const d=Math.hypot(x-q.x,y-q.y)/q.r;if(d<1&&d<bd){bd=d;best=q}}return best}
 // hand gestures: wave (open hand moving side to side, 3 reversals in ~1.3 s, with her in view) and thumbs up (hold ~0.5 s)
@@ -441,9 +466,11 @@ async function compInit(){
   model.position.x-=c.x;model.position.y-=box.min.y;model.position.z-=c.z;
   if(clips.length){
    comp.mixer=new T.AnimationMixer(model);const pick=re=>clips.find(k=>re.test(k.name)),mk=k=>k?comp.mixer.clipAction(k):null;
-   comp.acts={idle:mk(pick(/idle|stand|breath|rest/i)||clips[0]),walk:mk(pick(/walk|run|move/i)),wave:mk(pick(/wave|hello|greet/i))};
+   comp.acts={idle:mk(pick(/idle|stand|breath|rest/i)||clips[0]),walk:mk(pick(/walk|run|move/i)),wave:mk(pick(/wave|hello|greet/i)),
+    giggle:mk(pick(/giggle|laugh/i)),shy:mk(pick(/shy|embarrass|blush/i)),happy:mk(pick(/happy|cheer|joy|celebrat/i))};   // missing clips stay null -> the procedural pose below is used instead
   }
-  if(comp.real){comp.bn={};for(const q of SPOTS){const b=model.getObjectByName(q.bone);if(b)comp.bn[q.id]=b}}
+  if(comp.real){comp.bn={};for(const q of SPOTS){const b=model.getObjectByName(q.bone);if(b)comp.bn[q.id]=b}
+   comp.pb={};for(const n of POSEBONES){const b=model.getObjectByName(n);if(b)comp.pb[n]={b,pre:b.quaternion.clone()}}comp._e=new T.Euler();comp._q=new T.Quaternion()}
   comp.T=T;comp.scene=sc;comp.group=g;comp.st='';
   return true;
  }catch(e){comp.st='ERROR: '+String(e&&e.message||e).slice(0,40);return false}
@@ -504,7 +531,7 @@ function compFrame(now){
  let da=want-comp.yaw;da=Math.atan2(Math.sin(da),Math.cos(da));comp.yaw+=da*Math.min(1,dt*6);
  comp.group.position.set(p.x,0,p.z);comp.group.rotation.y=comp.yaw;
  const acting=now<comp.actUntil;
- if(comp.mixer){compPlay(acting&&(comp.act==='wave'||comp.act==='happy')?'wave':comp.moving?'walk':'idle');comp.mixer.update(dt)}
+ if(comp.mixer){compPlay(acting&&comp.acts[comp.act]?comp.act:comp.moving?'walk':'idle');compPoseRestore();comp.mixer.update(dt);compPoseApply(dt,acting)}
  else if(comp.ph){const u=comp.ph.userData,sw=comp.moving?Math.sin(comp.tm*8)*.6:0;
   u.legs[0].rotation.x=sw;u.legs[1].rotation.x=-sw;u.arms[0].rotation.x=-sw*.7;u.arms[1].rotation.x=acting&&(comp.act==='wave'||comp.act==='happy')?-2.6+Math.sin(comp.tm*10)*.3:sw*.7}
  else if(comp.inner){const mv=comp.moving,hop=acting?Math.abs(Math.sin((comp.actUntil-now)/2200*Math.PI*2))*.1:0;
@@ -514,9 +541,9 @@ function compFrame(now){
  if(comp.inner&&(comp.mixer||comp.ph)){
   let y=0,rz=0,rx=0;
   if(acting){const a=comp.act;
-   if(a==='giggle'){y=Math.abs(Math.sin(comp.tm*14))*.03;rz=Math.sin(comp.tm*12)*.05}
-   else if(a==='shy'){rx=.14;rz=.06}
-   else if(a==='happy'){y=Math.abs(Math.sin((comp.actUntil-now)/2200*Math.PI*3))*.12}}
+   if(a==='giggle'&&!comp.pb){y=Math.abs(Math.sin(comp.tm*14))*.03;rz=Math.sin(comp.tm*12)*.05}
+   else if(a==='shy'&&!comp.pb){rx=.14;rz=.06}
+   else if(a==='happy'&&!comp.acts.happy){y=Math.abs(Math.sin((comp.actUntil-now)/2200*Math.PI*3))*.12}}
   const i=comp.inner,k2=Math.min(1,dt*10);i.position.y+=(y-i.position.y)*k2;i.rotation.z+=(rz-i.rotation.z)*k2;i.rotation.x+=(rx-i.rotation.x)*k2}
  compRender('eye',EW,EH);
  const ev=comp.views.eye,pr=ev.pr,inR=(x,y)=>pr.ok&&Math.abs(x-pr.x)<pr.hw*1.2&&y>Math.min(pr.hy,pr.fy)-pr.hw*.6&&y<Math.max(pr.hy,pr.fy);
