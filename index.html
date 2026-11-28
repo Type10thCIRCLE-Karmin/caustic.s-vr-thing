@@ -353,9 +353,33 @@ function recFrame(now){
 
 // ---------- companion (three.js, loaded only when summoned) ----------
 // Put your model next to index.html as companion.glb. Tweak these if she looks too big/small, faces backwards, or drifts against the room.
-const COMP={url:'companion.glb',height:1.7,flip:false,hfov:60,eye:1.5,stride:.6,minH:-1,maxH:1.5,minDist:.22};
+const COMP={url:'companion.glb',height:1.7,flip:false,hfov:60,eye:1.5,stride:.6,minH:-1.4,maxH:1.5,minDist:.22};
 const comp={on:false,st:'',T:null,real:false,mode:'wander',views:{},pos:{x:0,z:-2.5},yaw:0,tgt:null,wait:0,moving:false,faceUntil:0,actUntil:0,say:'',sayUntil:0,gaze:0,cool:0,last:0,tm:0,acts:{},playing:null,mixer:null,ph:null,
- cx:0,cz:0,tx:0,tz:0,sd:1,base:0,dy:0,auto:true,raw:0,contact:0};
+ cx:0,cz:0,tx:0,tz:0,sd:1,base:0,dy:0,auto:true,raw:0,contact:0,gs:null,gt:0,scool:{},act:'wave',bn:null};
+// body spots: look at one for ~1 s (or pinch it) and she reacts. Bones come from the .glb (names below); placeholder uses height fractions f.
+// r = spot radius in metres, dwell = seconds of gaze needed, act = wave | giggle | shy | happy. Edit lines freely.
+const SPOTS=[
+ {id:'head',bone:'Head',f:.93,r:.14,dwell:1.0,act:'wave',lines:['hm? what is it?','hi up here','you like my hair?']},
+ {id:'torso',bone:'Chest',f:.74,r:.17,dwell:1.2,act:'shy',lines:['staring much?','hey there','hehe']},
+ {id:'belly',bone:'Spine',f:.6,r:.15,dwell:1.2,act:'giggle',lines:['that tickles','hehe stop','what are you doing down there']},
+ {id:'lhand',bone:'LeftHand',f:.45,r:.1,dwell:.9,act:'wave',lines:['high five?','hi hand','ooh']},
+ {id:'rhand',bone:'RightHand',f:.45,r:.1,dwell:.9,act:'wave',lines:['high five?','hi hand','ooh']},
+ {id:'lfoot',bone:'LeftFoot',f:.04,r:.1,dwell:1.0,act:'giggle',lines:['ticklish!','hey, my feet','hehe']},
+ {id:'rfoot',bone:'RightFoot',f:.04,r:.1,dwell:1.0,act:'giggle',lines:['ticklish!','hey, my feet','hehe']}];
+const R={wave:{lines:['hi!','hey you','hello!','hi hi'],act:'wave'},thumb:{lines:['thanks!','yay','aww, thank you'],act:'happy'}};
+function compSpotAt(v,x,y){let best=null,bd=9;if(!v||!v.sp)return null;for(const q of v.sp){if(!q.ok)continue;const d=Math.hypot(x-q.x,y-q.y)/q.r;if(d<1&&d<bd){bd=d;best=q}}return best}
+// hand gestures: wave (open hand moving side to side, 3 reversals in ~1.3 s, with her in view) and thumbs up (hold ~0.5 s)
+const wv={ex:null,dir:0,rev:[],tu:0,cool:0};
+function compGestures(now,dt,vis,pr){
+ if(!vis||(fist&&!thumb)||pinch){wv.rev.length=0;wv.dir=0;wv.ex=null;wv.tu=0;return}
+ if(thumb){wv.tu+=dt;if(wv.tu>.5&&now>wv.cool){compReact(now,R.thumb);wv.cool=now+3000;wv.tu=0}wv.rev.length=0;wv.dir=0;wv.ex=null;return}
+ wv.tu=0;const x=hand[9].x;if(wv.ex==null)wv.ex=x;
+ if(!wv.dir){if(x>wv.ex+.05){wv.dir=1;wv.ex=x}else if(x<wv.ex-.05){wv.dir=-1;wv.ex=x}else wv.ex+=(x-wv.ex)*.2}
+ else if(wv.dir>0){if(x>wv.ex)wv.ex=x;else if(wv.ex-x>.05){wv.dir=-1;wv.ex=x;wv.rev.push(now)}}
+ else{if(x<wv.ex)wv.ex=x;else if(x-wv.ex>.05){wv.dir=1;wv.ex=x;wv.rev.push(now)}}
+ while(wv.rev.length&&now-wv.rev[0]>1300)wv.rev.shift();
+ if(wv.rev.length>=3&&now>wv.cool&&pr.ok&&pr.x>0&&pr.x<EW){compReact(now,R.wave);wv.cool=now+3000;wv.rev.length=0}
+}
 const LINES=['hey, you found me','over here','what are you looking at?','boo','miss me?','nice optics','follow me','hi hi'];
 
 // --- your position: step counter (horizontal) + short-term accelerometer height (vertical)
@@ -419,6 +443,7 @@ async function compInit(){
    comp.mixer=new T.AnimationMixer(model);const pick=re=>clips.find(k=>re.test(k.name)),mk=k=>k?comp.mixer.clipAction(k):null;
    comp.acts={idle:mk(pick(/idle|stand|breath|rest/i)||clips[0]),walk:mk(pick(/walk|run|move/i)),wave:mk(pick(/wave|hello|greet/i))};
   }
+  if(comp.real){comp.bn={};for(const q of SPOTS){const b=model.getObjectByName(q.bone);if(b)comp.bn[q.id]=b}}
   comp.T=T;comp.scene=sc;comp.group=g;comp.st='';
   return true;
  }catch(e){comp.st='ERROR: '+String(e&&e.message||e).slice(0,40);return false}
@@ -451,8 +476,11 @@ function compRender(key,w,h){
  const p=comp.pos,fv=new T.Vector3(p.x,0,p.z).project(v.cam),hv=new T.Vector3(p.x,1.75,p.z).project(v.cam);
  const hy=(1-hv.y)/2*h,fy=(1-fv.y)/2*h;
  v.pr={ok:fv.z<1&&hv.z<1,x:(hv.x+1)/2*w,hy,fy,hw:Math.max(10,Math.abs(fy-hy)*.18),da:wrap(Math.atan2(p.x-comp.cx,-(p.z-comp.cz))*180/Math.PI-hShow)};
+ v.sp=SPOTS.map(q=>{const b=comp.bn&&comp.bn[q.id],w3=b?b.getWorldPosition(new T.Vector3()):new T.Vector3(p.x,q.f*COMP.height,p.z);
+  const depth=-w3.clone().applyMatrix4(v.cam.matrixWorldInverse).z,n=w3.project(v.cam);
+  return{id:q.id,ok:depth>.05,x:(n.x+1)/2*w,y:(1-n.y)/2*h,r:q.r*(h/2)/(Math.tan(v.cam.fov*Math.PI/360)*Math.max(.05,depth)),dw:q.dwell}});
 }
-function compReact(now){comp.say=LINES[(Math.random()*LINES.length)|0];comp.sayUntil=now+2600;comp.faceUntil=now+3200;comp.actUntil=now+2200}
+function compReact(now,sp){const L=sp?sp.lines:LINES;comp.say=L[(Math.random()*L.length)|0];comp.sayUntil=now+2600;comp.faceUntil=now+3200;comp.act=sp?sp.act:'wave';comp.actUntil=now+2200}
 function compFrame(now){
  if(!comp.on||!comp.T)return;
  const dt=Math.min(.1,(now-(comp.last||now))/1000);comp.last=now;comp.tm+=dt;
@@ -476,20 +504,35 @@ function compFrame(now){
  let da=want-comp.yaw;da=Math.atan2(Math.sin(da),Math.cos(da));comp.yaw+=da*Math.min(1,dt*6);
  comp.group.position.set(p.x,0,p.z);comp.group.rotation.y=comp.yaw;
  const acting=now<comp.actUntil;
- if(comp.mixer){compPlay(acting?'wave':comp.moving?'walk':'idle');comp.mixer.update(dt)}
+ if(comp.mixer){compPlay(acting&&(comp.act==='wave'||comp.act==='happy')?'wave':comp.moving?'walk':'idle');comp.mixer.update(dt)}
  else if(comp.ph){const u=comp.ph.userData,sw=comp.moving?Math.sin(comp.tm*8)*.6:0;
-  u.legs[0].rotation.x=sw;u.legs[1].rotation.x=-sw;u.arms[0].rotation.x=-sw*.7;u.arms[1].rotation.x=acting?-2.6+Math.sin(comp.tm*10)*.3:sw*.7}
+  u.legs[0].rotation.x=sw;u.legs[1].rotation.x=-sw;u.arms[0].rotation.x=-sw*.7;u.arms[1].rotation.x=acting&&(comp.act==='wave'||comp.act==='happy')?-2.6+Math.sin(comp.tm*10)*.3:sw*.7}
  else if(comp.inner){const mv=comp.moving,hop=acting?Math.abs(Math.sin((comp.actUntil-now)/2200*Math.PI*2))*.1:0;
   comp.inner.position.y=(mv?Math.abs(Math.sin(comp.tm*8))*.03:Math.sin(comp.tm*1.6)*.004)+hop;
   comp.inner.rotation.z=mv?Math.sin(comp.tm*4)*.04:Math.sin(comp.tm*1.2)*.01;comp.inner.rotation.x=mv?.05:0}
+ // reaction body language on top of the animation clips: giggle = jiggle, shy = lean, happy = hop
+ if(comp.inner&&(comp.mixer||comp.ph)){
+  let y=0,rz=0,rx=0;
+  if(acting){const a=comp.act;
+   if(a==='giggle'){y=Math.abs(Math.sin(comp.tm*14))*.03;rz=Math.sin(comp.tm*12)*.05}
+   else if(a==='shy'){rx=.14;rz=.06}
+   else if(a==='happy'){y=Math.abs(Math.sin((comp.actUntil-now)/2200*Math.PI*3))*.12}}
+  const i=comp.inner,k2=Math.min(1,dt*10);i.position.y+=(y-i.position.y)*k2;i.rotation.z+=(rz-i.rotation.z)*k2;i.rotation.x+=(rx-i.rotation.x)*k2}
  compRender('eye',EW,EH);
- const pr=comp.views.eye.pr,inR=(x,y)=>pr.ok&&Math.abs(x-pr.x)<pr.hw*1.2&&y>Math.min(pr.hy,pr.fy)-pr.hw*.6&&y<Math.max(pr.hy,pr.fy);
- if(inR(EW/2,EH/2)){comp.gaze+=dt;if(comp.gaze>1.3&&now>comp.cool){compReact(now);comp.cool=now+8000;comp.gaze=0}}else comp.gaze=0;
- if(hand&&now-lastSeen<400&&pinch&&!wasPinch&&!hover&&inR(cur.x,cur.y))compReact(now);
+ const ev=comp.views.eye,pr=ev.pr,inR=(x,y)=>pr.ok&&Math.abs(x-pr.x)<pr.hw*1.2&&y>Math.min(pr.hy,pr.fy)-pr.hw*.6&&y<Math.max(pr.hy,pr.fy);
+ const gs=compSpotAt(ev,EW/2,EH/2);   // which body spot is at the centre of your view
+ if(gs){if(comp.gs!==gs.id){comp.gs=gs.id;comp.gt=0}comp.gt+=dt;
+  if(comp.gt>gs.dw&&now>(comp.scool[gs.id]||0)){compReact(now,SPOTS.find(q=>q.id===gs.id));comp.scool[gs.id]=now+6000;comp.gt=0}}
+ else{comp.gs=null;comp.gt=0}
+ if(!gs&&inR(EW/2,EH/2)){comp.gaze+=dt;if(comp.gaze>1.3&&now>comp.cool){compReact(now);comp.cool=now+8000;comp.gaze=0}}else comp.gaze=0;
+ const vis=hand&&now-lastSeen<400;
+ if(vis&&pinch&&!wasPinch&&!hover){const ps=compSpotAt(ev,cur.x,cur.y);if(ps)compReact(now,SPOTS.find(q=>q.id===ps.id));else if(inR(cur.x,cur.y))compReact(now)}
+ compGestures(now,dt,vis,pr);
 }
 function drawComp(w,h,now){
  const v=comp.on&&comp.views[inRec?'rec':'eye'];if(!v)return;
  ctx.drawImage(v.r.domElement,0,0,w,h);
+ if(comp.gs&&v.sp){const q=v.sp.find(z=>z.id===comp.gs);if(q&&q.ok){ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(q.x,q.y,Math.max(8,q.r*.6),-Math.PI/2,-Math.PI/2+Math.min(1,comp.gt/q.dw)*Math.PI*2);ctx.stroke()}}
  const pr=v.pr;ctx.textBaseline='middle';
  if(pr.ok&&pr.x>-20&&pr.x<w+20){
   if(now<comp.sayUntil){
@@ -503,7 +546,7 @@ function drawComp(w,h,now){
 }
 
 // ---------- hand input ----------
-let hand=null,lastSeen=0,cur={x:0,y:0},pinch=false,fist=false,hasCur=false;
+let hand=null,lastSeen=0,cur={x:0,y:0},pinch=false,fist=false,thumb=false,hasCur=false;
 const BONES=[[0,1,2,3,4],[0,5,6,7,8],[9,10,11,12],[13,14,15,16],[0,17,18,19,20],[5,9,13,17]];
 function onResults(r){
  const L=r.multiHandLandmarks&&r.multiHandLandmarks[0];
@@ -511,6 +554,7 @@ function onResults(r){
  hand=L;lastSeen=performance.now();
  const d=(a,b)=>Math.hypot(L[a].x-L[b].x,L[a].y-L[b].y),ratio=d(4,8)/d(0,9);
  fist=[[8,6],[12,10],[16,14],[20,18]].every(([t,p])=>d(t,0)<d(p,0)*1.05);
+ thumb=fist&&L[4].y<L[3].y-.01&&L[3].y<L[2].y&&L[4].y<L[5].y-.02;
  if(fist)pinch=false;else if(!pinch&&ratio<.28)pinch=true;else if(pinch&&ratio>.4)pinch=false;
 }
 function toView(p,w,h){
@@ -530,8 +574,8 @@ function update(now){
   const a=toView(hand[4],w,h),b=toView(hand[8],w,h),t={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
   if(!hasCur){cur=t;hasCur=true}else{cur.x+=(t.x-cur.x)*.55;cur.y+=(t.y-cur.y)*.55}
   if(!fist)for(const it of items)if(it.live&&cur.x>=it.x-8&&cur.x<=it.x+it.w+8&&cur.y>=it.y-8&&cur.y<=it.y+it.h+8){hover=it;break}
- }else{pinch=false;fist=false;hasCur=false}
- if(vis&&fist){if(!fistStart)fistStart=now;if(now-fistStart>1000&&now>fistCool){setUI(!ui);fistCool=now+1500;fistStart=0}}else fistStart=0;
+ }else{pinch=false;fist=false;thumb=false;hasCur=false}
+ if(vis&&fist&&!thumb){if(!fistStart)fistStart=now;if(now-fistStart>1000&&now>fistCool){setUI(!ui);fistCool=now+1500;fistStart=0}}else fistStart=0;
  if(hover!==lastHover){dwellStart=now;lastHover=hover}
  let fire=false;
  if(hover&&now>cool){if(pinch&&!wasPinch)fire=true;else if(now-dwellStart>1100)fire=true}
@@ -557,7 +601,7 @@ function drawApp(now,t,hh,mm){
  }else if(app==='companion'){
   T(comp.st||(comp.on?(comp.real?'ONLINE':'ONLINE (PLACEHOLDER, NO companion.glb)'):'OFFLINE'),.5,.32,.035,comp.on?GN:MG);
   T(`EYE ${(COMP.eye+comp.dy).toFixed(2)}m   MODEL ${comp.raw.toFixed(2)}u→${COMP.height}m   CONTACT ${Math.round(comp.contact*100)}%`,.5,.9,.03,CY);
-  T('STEP TO WALK  /  CROUCH OR HIGHER/LOWER FOR HEIGHT',.5,.96,.026,MG);
+  T('LOOK/PINCH A SPOT  WAVE  THUMBS UP',.5,.96,.026,MG);
  }else if(app==='calls'){
   T(call.err||(call.on?'ONLINE':'CONNECTING…'),.5,.34,.05,call.on?GN:MG);
   T('CODE  '+callId.slice(4),.5,.45,.045,'#fff');
