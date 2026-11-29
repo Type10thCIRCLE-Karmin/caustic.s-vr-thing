@@ -427,12 +427,12 @@ const comp={on:false,st:'',T:null,real:false,mode:'wander',views:{},pos:{x:0,z:-
 // rest = happiness per second for a resting hand (up to 30%) | fall = happiness lost per second once you stop | heart = colour of the floating hearts
 const PATC={r:.21,lift:.11,beat:.3,gapMs:170,hold:.25,leave:.8,rise:.07,rest:.03,fall:.04,heart:'#ff8fb3'};
 const PAT_LINES={
- start:['oh?','eh? what are you doing','h-hey','hm?'],
- low:['u-um...','okay... that is fine','hehe, you are patting me'],
- mid:['mm, that feels nice','hehe','keep going',"you're good at this"],
- high:["mmm... don't stop",'i could stay like this','so warm...','more, please'],
- end:['that was nice','thanks for the pats','hehe, again later?'],
- endHigh:['...again? please?','that was really nice',"you're too sweet"]};
+ start:['Oh?!','Eh?! What are you doing?','H-hey!','Hm? Hm?!'],
+ low:['U-um... okay!','Hehe, that is fine!','You are patting me! Yay!'],
+ mid:['Mmm, that feels so nice!','Hehe!','Keep going, keep going!','You are so good at this!'],
+ high:["Mmm... don't stop!",'I could stay like this forever!','So warm... I love it!','More, more, more!'],
+ end:['That was great!','Thanks for the pats!','Hehe, again later?!'],
+ endHigh:['...Again?! Please?!','That was amazing!','You are too sweet!']};
 const pat={en:true,zone:false,on:false,near:false,t:0,out:0,n:0,love:0,w:0,bump:0,gap:0,sayT:0,ax:{dir:0,ex:0},ay:{dir:0,ex:0},hearts:[]};
 function patReset(){pat.zone=pat.on=pat.near=false;pat.t=pat.out=pat.n=pat.love=pat.w=pat.bump=0;pat.hearts.length=0}
 
@@ -459,13 +459,13 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&started)sa
 // body spots: look at one for ~1 s (or pinch it) and she reacts. Bones come from the .glb (names below); placeholder uses height fractions f.
 // r = spot radius in metres, dwell = seconds of gaze needed, act = wave | giggle | shy | happy. Edit lines freely.
 const SPOTS=[
- {id:'head',bone:'Head',f:.93,r:.14,dwell:1.0,act:'wave',lines:['hm? what is it?','hi up here','you like my hair?']},
- {id:'torso',bone:'Chest',f:.74,r:.17,dwell:1.2,act:'shy',lines:['staring much?','hey there','hehe']},
- {id:'belly',bone:'Spine',f:.6,r:.15,dwell:1.2,act:'giggle',lines:['that tickles','hehe stop','what are you doing down there']},
- {id:'lhand',bone:'LeftHand',f:.45,r:.1,dwell:.9,act:'wave',lines:['high five?','hi hand','ooh']},
- {id:'rhand',bone:'RightHand',f:.45,r:.1,dwell:.9,act:'wave',lines:['high five?','hi hand','ooh']},
- {id:'lfoot',bone:'LeftFoot',f:.04,r:.1,dwell:1.0,act:'giggle',lines:['ticklish!','hey, my feet','hehe']},
- {id:'rfoot',bone:'RightFoot',f:.04,r:.1,dwell:1.0,act:'giggle',lines:['ticklish!','hey, my feet','hehe']}];
+ {id:'head',bone:'Head',f:.93,r:.14,dwell:1.0,act:'wave',lines:['Hm? What is up?!','Hiya! Up here!','Like my hair? Yay!']},
+ {id:'torso',bone:'Chest',f:.74,r:.17,dwell:1.2,act:'shy',lines:['Whoa, staring much?!','Hey hey hey!','Hehe, hi hi!']},
+ {id:'belly',bone:'Spine',f:.6,r:.15,dwell:1.2,act:'giggle',lines:['Eep! That tickles!','Hehe, stop it!','Hey! What are you doing down there?!']},
+ {id:'lhand',bone:'LeftHand',f:.45,r:.1,dwell:.9,act:'wave',lines:['High five?!','Hiya, hand!','Ooh, up top!']},
+ {id:'rhand',bone:'RightHand',f:.45,r:.1,dwell:.9,act:'wave',lines:['High five?!','Hiya, hand!','Ooh, up top!']},
+ {id:'lfoot',bone:'LeftFoot',f:.04,r:.1,dwell:1.0,act:'giggle',lines:['Ticklish!!','Hey, my feet!','Hehe, no fair!']},
+ {id:'rfoot',bone:'RightFoot',f:.04,r:.1,dwell:1.0,act:'giggle',lines:['Ticklish!!','Hey, my feet!','Hehe, no fair!']}];
 // bone poses (Euler XYZ radians added on top of whatever animation is playing, in each bone's local space; rest pose has no bone rotation).
 // Arm angles were solved with forward kinematics on her skeleton so the hand lands at her chin / mouth. Tweak numbers to taste.
 const POSE={
@@ -497,7 +497,7 @@ function compPoseApply(dt,acting){
   if(comp.pk==='giggle'){add('Chest',0,0,Math.sin(comp.tm*14)*.05*w);add('Spine',Math.sin(comp.tm*14+1)*.03*w,0,0);add('Head',0,0,Math.sin(comp.tm*9)*.1*w)}}
  for(const n in comp.pb){const e=comp.pb[n];e.pre.copy(e.b.quaternion);const v=d[n];if(v){comp._e.set(v[0],v[1],v[2],'XYZ');e.b.quaternion.multiply(comp._q.setFromEuler(comp._e))}}
 }
-const R={wave:{lines:['hi!','hey you','hello!','hi hi'],act:'wave'},thumb:{lines:['thanks!','yay','aww, thank you'],act:'happy'}};
+const R={wave:{lines:['Hiya!!','Hey you!','Hello hello!','Hi hi hi!'],act:'wave'},thumb:{lines:['Thank you!!','Yay!','Aww, you are the best!'],act:'happy'}};
 function compSpotAt(v,x,y){let best=null,bd=9;if(!v||!v.sp)return null;for(const q of v.sp){if(!q.ok)continue;const d=Math.hypot(x-q.x,y-q.y)/q.r;if(d<1&&d<bd){bd=d;best=q}}return best}
 // hand gestures: wave (open hand moving side to side, 3 reversals in ~1.3 s, with her in view) and thumbs up (hold ~0.5 s)
 const wv={ex:null,dir:0,rev:[],tu:0,cool:0};
@@ -511,7 +511,7 @@ function compGestures(now,dt,vis,pr){
  while(wv.rev.length&&now-wv.rev[0]>1300)wv.rev.shift();
  if(wv.rev.length>=3&&now>wv.cool&&pr.ok&&pr.x>0&&pr.x<EW){compReact(now,R.wave);wv.cool=now+3000;wv.rev.length=0}
 }
-const LINES=['hey, you found me','over here','what are you looking at?','boo','miss me?','nice optics','follow me','hi hi'];
+const LINES=['You found me!','Over here, over here!','What are you looking at?','Boo! Ha, got you!','Did you miss me?!','Nice optics!','Follow me!','Hi hi!'];
 
 // --- your position: step counter (horizontal) + short-term accelerometer height (vertical)
 let upv=null;
@@ -643,7 +643,7 @@ function compCuddle(){
 function compCuddleOn(){
  const T=comp.T,p=comp.pos,C=COMP.cuddle,h=hShow*Math.PI/180;
  comp.mode='stay';comp.tgt=null;comp.stomp=0;comp.actUntil=0;comp.faceUntil=0;comp.sayUntil=0;comp.v=0;comp.yv=0;comp.moving=comp.mv=false;
- comp.cud=1;comp.cb=C.eye;
+ comp.cud=1;comp.cb=C.eye;cuaLoad();
  comp.yaw=Math.PI-h;comp.group.rotation.y=comp.yaw;   // her head points the way you are looking
  comp.mixer.stopAllAction();comp.playing=null;compPlay('prone');comp.acts.prone.setEffectiveWeight(1);comp.mixer.update(.001);
  // pose her at the origin, drop her onto the floor, then find the top of her back near the spine
@@ -756,7 +756,47 @@ function drawPat(v,now){
   heartPath(hd.x+t.ox*hd.r+Math.sin(k*6+t.ph)*hd.r*.12,hd.y-hd.r*(1.15+k*1.8),Math.max(5,hd.r*t.s*(1-.25*k)))}
  ctx.restore();
 }
-const CUD_LINES=['mm, stay right there','hehe, so warm','this is nice','comfy?','mmm','dont go anywhere'];
+const CUD_LINES=['Mm, stay right there!','Hehe, so warm!','This is the best!','Comfy? I am comfy!','Mmm!','Do not go anywhere!'];
+// ---------- cuddle audio: voice line + cuddle sfx that react to how much you move ----------
+// Put the "voicelines and sfx" folder next to index.html (or change base).
+// thr = [light, medium, rough] movement thresholds (m/s², acceleration + a little rotation) | sustain = seconds of movement before a line plays
+// gap = pause after both sounds end before the next can start | vVol / sVol = voice / sfx volume
+const CUDA={base:'voicelines and sfx/',tiers:{light:3,medium:3,rough:5},sfx:4,thr:[.7,2,4],sustain:.25,gap:.4,vVol:1,sVol:.8,rot:.02};
+const cua={e:0,g:null,t:0,hold:0,n:0,free:0,src:[],buf:null,load:null,last:{},lt:''};
+function cuaLoad(){
+ if(cua.load||!audio)return;
+ const get=async u=>{try{const r=await fetch(encodeURI(u));if(!r.ok)return null;return await audio.decodeAudioData(await r.arrayBuffer())}catch(e){return null}};
+ const jobs=[];
+ for(const t in CUDA.tiers)for(let i=1;i<=CUDA.tiers[t];i++)jobs.push([t,`${CUDA.base}voicelines/${t}${i}.mp3`]);
+ for(let i=1;i<=CUDA.sfx;i++)jobs.push(['sfx',`${CUDA.base}sfx/cuddlesound${i}.mp3`]);
+ cua.load=Promise.all(jobs.map(j=>get(j[1]))).then(r=>{const b={light:[],medium:[],rough:[],sfx:[]};r.forEach((x,i)=>{if(x)b[jobs[i][0]].push(x)});cua.buf=b;if(!r.some(Boolean))toast('CUDDLE AUDIO NOT FOUND')});
+}
+function cuaPick(k,arr){if(!arr.length)return null;let i=(Math.random()*arr.length)|0;if(arr.length>1&&i===cua.last[k])i=(i+1+((Math.random()*(arr.length-1))|0))%arr.length;cua.last[k]=i;return arr[i]}
+function cuaPlay(tier){
+ const b=cua.buf;if(!b||!audio)return;if(audio.state==='suspended')audio.resume();
+ const go=(buf,vol)=>{if(!buf)return;const s=audio.createBufferSource(),g=audio.createGain();s.buffer=buf;g.gain.value=vol;s.connect(g);g.connect(audio.destination);
+  cua.n++;cua.src.push(s);s.onended=()=>{cua.src=cua.src.filter(x=>x!==s);if(--cua.n<=0){cua.n=0;cua.free=performance.now()+CUDA.gap*1000}};s.start()};
+ go(cuaPick(tier,b[tier]),CUDA.vVol);go(cuaPick('sfx',b.sfx),CUDA.sVol);cua.lt=tier.toUpperCase();
+}
+function cuaStop(){const s=cua.src;cua.src=[];cua.n=0;cua.free=0;for(const x of s){x.onended=null;try{x.stop()}catch(e){}}}
+function cuaTick(now,dt){
+ if(!comp.cud||comp.dying){if(cua.n)cuaStop();cua.hold=0;return}
+ if(cua.n>0||now<cua.free||!cua.buf){cua.hold=0;return}   // a voice line / sfx is still playing: wait for it to end
+ const e=cua.e,tier=e>=CUDA.thr[2]?'rough':e>=CUDA.thr[1]?'medium':e>=CUDA.thr[0]?'light':null;
+ if(!tier){cua.hold=0;return}
+ cua.hold+=dt;if(cua.hold>=CUDA.sustain){cua.hold=0;cuaPlay(tier)}
+}
+// movement intensity: fast attack, slower decay, so one twitch doesn't trigger a line but sustained motion does
+addEventListener('devicemotion',e=>{
+ const now=performance.now(),dt=Math.min(.1,Math.max(.001,(now-cua.t)/1000));cua.t=now;
+ if(!comp.cud){cua.e=0;cua.g=null;return}
+ let ax,ay,az;const A=e.acceleration;
+ if(A&&A.x!=null){ax=A.x;ay=A.y;az=A.z}
+ else{const a=e.accelerationIncludingGravity;if(!a||a.x==null)return;const g=cua.g||(cua.g=[a.x,a.y,a.z]),k=Math.min(1,dt*2);
+  g[0]+=(a.x-g[0])*k;g[1]+=(a.y-g[1])*k;g[2]+=(a.z-g[2])*k;ax=a.x-g[0];ay=a.y-g[1];az=a.z-g[2]}
+ const r=e.rotationRate,rot=r&&r.alpha!=null?Math.hypot(r.alpha,r.beta,r.gamma):0,x=Math.hypot(ax,ay,az)+rot*CUDA.rot;
+ cua.e+=(x-cua.e)*Math.min(1,dt/(x>cua.e?.25:.9));
+});
 function compReact(now,sp){if(comp.stomp)return;const L=comp.cud?CUD_LINES:sp?sp.lines:LINES;comp.say=L[(Math.random()*L.length)|0];comp.sayUntil=now+2600;if(comp.cud)return;comp.faceUntil=now+3200;comp.act=sp?sp.act:'wave';comp.actUntil=now+2200}
 function compFrame(now){
  if(!comp.on||!comp.T)return;
@@ -769,7 +809,7 @@ function compFrame(now){
   if(comp.sh){comp.sh.material.opacity=.35*(1-comp.dis);comp.sh.visible=!comp.cud}
   if(comp.dying&&comp.dis>=1){
    if(comp.swap){const f=comp.swap;comp.swap=null;comp.dying=false;f()}
-   else{comp.on=false;comp.dying=false;comp.stomp=0;comp.last=0;comp.cud=0;if(comp.model)comp.model.position.y=comp.my0;return}}
+   else{cuaStop();comp.on=false;comp.dying=false;comp.stomp=0;comp.last=0;comp.cud=0;if(comp.model)comp.model.position.y=comp.my0;return}}
  }
  // your steps and your height glide on critically-damped springs (no teleporting, no frame-rate dependence)
  const sd=(x,v,t,w)=>{const e=Math.exp(-w*dt),d=x-t,u=(v+w*d)*dt;return[t+(d+u)*e,(v-w*u)*e]};
@@ -832,6 +872,7 @@ function compFrame(now){
  if(vis&&pinch&&!wasPinch&&!hover){const ps=compSpotAt(ev,cur.x,cur.y);if(ps)compReact(now,SPOTS.find(q=>q.id===ps.id));else if(inR(cur.x,cur.y))compReact(now)}
  compHeadpat(now,dt,ev,vis);
  compGestures(now,dt,vis,pr);
+ cuaTick(now,dt);
 }
 function drawComp(w,h,now){
  const v=comp.on&&comp.views[inRec?'rec':'eye'];if(!v)return;
@@ -904,7 +945,7 @@ function drawApp(now,t,hh,mm){
   cp(P.x+P.w*.3,P.y+P.h*.24,P.w*.4,P.h*.09,8);ctx.fillStyle='rgba(0,240,255,.08)';ctx.fill();ctx.strokeStyle=CY;ctx.lineWidth=1.5;ctx.stroke();
   T(calc.d.slice(0,11),.69,.285,.065,GN,'right');
  }else if(app==='companion'){
-  T(comp.st||(comp.on?(pat.on?`HEADPAT  HAPPY ${Math.round(pat.love*100)}%  x${pat.n}`:comp.real?'ONLINE':'ONLINE (PLACEHOLDER, NO companion.glb)'):'OFFLINE'),.5,.555,.03,comp.on?GN:MG);
+  T(comp.st||(comp.on?(pat.on?`HEADPAT  HAPPY ${Math.round(pat.love*100)}%  x${pat.n}`:comp.real?(comp.cud?`MOVE ${cua.e.toFixed(1)}  ${cua.lt}`:'ONLINE'):'ONLINE (PLACEHOLDER, NO companion.glb)'):'OFFLINE'),.5,.555,.03,comp.on?GN:MG);
   T(`${comp.cud?'ABOVE HER '+(COMP.eye+comp.dy-comp.topY).toFixed(2):'EYE '+(COMP.eye+comp.dy).toFixed(2)}m   CONTACT ${Math.round(comp.contact*100)}%`,.5,.978,.025,CY);
  }else if(app==='calls'){
   T(call.err||(call.on?'ONLINE':'CONNECTING…'),.5,.34,.05,call.on?GN:MG);
