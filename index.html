@@ -24,7 +24,7 @@ label{font-size:13px;opacity:.7}#msg{color:#f88;font-size:13px;min-height:16px}
 <canvas id="c"></canvas>
 <div id="start">
   <h1>OpticsVR</h1>
-  <p>Rear camera, landscape, Cardboard. <b>Pinch</b> thumb + index to tap, or hover ~1s to auto-tap. <b>Hold a fist ~1s</b> to close / reopen the HUD. Allow camera, motion and location when asked (compass + weather).</p>
+  <p>Rear camera, landscape, Cardboard. <b>Pinch</b> thumb + index to tap, or hover ~1s to auto-tap. <b>Hold a fist ~1s</b> to close / reopen the HUD. Summon the companion and <b>pat or stroke above her head</b> with an open hand for headpats. Allow camera, motion and location when asked (compass + weather).</p>
   <label><input type="checkbox" id="splitChk" checked> Cardboard split view (untick to test flat)</label>
   <div id="callbox"><div>Your call link (send it to family):</div><code id="link"></code><button id="copy">COPY</button><button id="share">SHARE</button><div>Keep OpticsVR open to receive calls.</div></div>
   <button id="go">ENTER</button><div id="msg"></div>
@@ -41,6 +41,7 @@ label{font-size:13px;opacity:.7}#msg{color:#f88;font-size:13px;min-height:16px}
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.js"></script>
 <script>
 const $=id=>document.getElementById(id), cv=$('c'); let ctx=cv.getContext('2d');
 const video=document.createElement('video'); video.playsInline=true; video.muted=true;
@@ -123,8 +124,9 @@ function layout(w,h){
     B('HIGHER',.12,y0+2*g,.22,rh,CY,()=>compHeight(1));
     B('LOWER',.39,y0+2*g,.22,rh,CY,()=>compHeight(-1));
     B(comp.cud?'RESET':'STAND',.66,y0+2*g,.22,rh,YL,()=>{if(comp.cud)comp.cb=COMP.cuddle.eye;else comp.base=0;mo.y=0;mo.v=0});
-    B(comp.sd>0?'DIR: AUTO':'DIR: FLIPPED',.17,y0+3*g,.3,rh,comp.sd>0?CY:MG,()=>comp.sd*=-1);
-    B(comp.auto?'AUTO HEIGHT: ON':'AUTO HEIGHT: OFF',.53,y0+3*g,.3,rh,comp.auto?GN:MG,()=>comp.auto=!comp.auto);
+    B(comp.sd>0?'DIR: AUTO':'DIR: FLIPPED',.12,y0+3*g,.24,rh,comp.sd>0?CY:MG,()=>comp.sd*=-1);
+    B(comp.auto?'AUTO HEIGHT: ON':'AUTO HEIGHT: OFF',.38,y0+3*g,.24,rh,comp.auto?GN:MG,()=>comp.auto=!comp.auto);
+    B(pat.en?'HEADPAT: ON':'HEADPAT: OFF',.64,y0+3*g,.24,rh,pat.en?GN:MG,()=>{pat.en=!pat.en;if(!pat.en)patReset();toast('HEADPAT '+(pat.en?'ON':'OFF'))});
    }
    else if(app==='calls'){B('COPY LINK',.17,.64,.3,.11,CY,copyLink);B('NEW LINK',.53,.64,.3,.11,MG,newLink)}
    else if(app==='timer'){
@@ -317,28 +319,82 @@ function drawCombat(now){
  }
 }
 
-// ---------- screen recording (one lens, 16:9, output only) ----------
-const RW=854,RH=480,rc=document.createElement('canvas');rc.width=RW;rc.height=RH;
+// ---------- screen recording (one lens, 16:9, video only) ----------
+// Frames are encoded with WebCodecs (H.264) and stamped with the REAL elapsed time, then written to an MP4 by mp4-muxer, so the file always
+// carries its true length and plays everywhere. (The old MediaRecorder output had no duration stored in it, so players guessed: 6 seconds on a
+// phone, 4 years on a PC.) Browsers without WebCodecs fall back to MediaRecorder and the WebM duration is repaired before saving.
+const RW=848,RH=480,rc=document.createElement('canvas');rc.width=RW;rc.height=RH;   // 848 = 53 x 16: hardware H.264 encoders like multiples of 16
 const rctx=rc.getContext('2d');
-let rec=null,recOn=false,recT0=0,recChunks=[];
-function toggleRec(){recOn?stopRec():startRec()}
-function startRec(){
- if(!window.MediaRecorder||!rc.captureStream){toast('RECORDING NOT SUPPORTED');return}
- const mt=['video/mp4;codecs=avc1','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm','video/mp4'].find(t=>MediaRecorder.isTypeSupported(t))||'';
- try{
-  rctx.fillStyle='#000';rctx.fillRect(0,0,RW,RH);
-  rec=new MediaRecorder(rc.captureStream(30),mt?{mimeType:mt,videoBitsPerSecond:2500000}:{});
- }catch(e){toast('REC FAILED');return}
+const REC_MAX=10*60e3,REC_BITRATE=2.5e6;   // REC_MAX: auto-stop + save after 10 min (the MP4 is built in memory)
+const REC_CODECS=[['avc1.42001f','avc'],['avc1.4d001f','avc'],['avc1.64001f','avc'],['vp09.00.31.08','vp9']];   // first one this device can encode wins
+let rec=null,recOn=false,recBusy=false,recT0=0,recDur=0,recChunks=[],recEnc=null;
+function toggleRec(){if(recBusy)return;recOn?stopRec():startRec()}
+async function recStartWC(){
+ if(!window.VideoEncoder||!window.VideoFrame||!window.Mp4Muxer)return false;
+ for(const [codec,mc] of REC_CODECS){
+  const cfg={codec,width:RW,height:RH,bitrate:REC_BITRATE,framerate:30,latencyMode:'realtime'};if(mc==='avc')cfg.avc={format:'avc'};
+  try{
+   const r=await VideoEncoder.isConfigSupported(cfg);if(!r||!r.supported)continue;
+   const target=new Mp4Muxer.ArrayBufferTarget(),E={enc:null,target,n:0,last:-1000,key:0,err:null,
+    muxer:new Mp4Muxer.Muxer({target,video:{codec:mc,width:RW,height:RH},fastStart:'in-memory',firstTimestampBehavior:'offset'})};
+   E.enc=new VideoEncoder({output:(c,m)=>{try{const d=new Uint8Array(c.byteLength);c.copyTo(d);E.muxer.addVideoChunkRaw(d,c.type,c.timestamp,c.duration||33333,m)}catch(e){E.err=e}},   // frame gaps come from the timestamps; the duration only matters for the last frame
+    error:e=>{E.err=e;if(recOn&&recEnc===E){toast('ENCODER ERROR, SAVING');stopRec()}}});
+   E.enc.configure(cfg);recEnc=E;return true;
+  }catch(e){}
+ }
+ return false;
+}
+function recStartMR(){
+ if(!window.MediaRecorder||!rc.captureStream)return false;
+ const mt=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm','video/mp4;codecs=avc1','video/mp4'].find(t=>MediaRecorder.isTypeSupported(t))||'';
+ try{rec=new MediaRecorder(rc.captureStream(30),mt?{mimeType:mt,videoBitsPerSecond:REC_BITRATE}:{})}catch(e){return false}
  recChunks=[];
  rec.ondataavailable=e=>{if(e.data&&e.data.size)recChunks.push(e.data)};
- rec.onstop=()=>{
-  const type=rec.mimeType||mt||'video/webm',url=URL.createObjectURL(new Blob(recChunks,{type})),a=document.createElement('a'),d=new Date();
-  a.href=url;a.download=`opticsvr-${d.getFullYear()}${p2(d.getMonth()+1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}.${type.includes('mp4')?'mp4':'webm'}`;
-  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),6e4);toast('RECORDING SAVED');
+ rec.onstop=async()=>{
+  const type=rec.mimeType||mt||'video/webm';let blob=new Blob(recChunks,{type});recChunks=[];
+  if(type.includes('webm')){try{await recLoadFix();blob=await new Promise(ok=>ysFixWebmDuration(blob,recDur,ok))}catch(e){}}   // write the real length into the file
+  recSave(blob,type.includes('mp4')?'mp4':'webm');recBusy=false;
  };
- rec.start(1000);recOn=true;recT0=performance.now();toast('REC STARTED');
+ try{rec.start(1000)}catch(e){return false}
+ return true;
 }
-function stopRec(){recOn=false;try{rec.stop()}catch(e){}}
+const recLoadFix=()=>window.ysFixWebmDuration?Promise.resolve():new Promise((ok,no)=>{const e=document.createElement('script');e.src='https://cdn.jsdelivr.net/npm/fix-webm-duration@1.0.6/fix-webm-duration.js';e.onload=ok;e.onerror=no;document.head.appendChild(e)});
+async function startRec(){
+ recBusy=true;
+ try{
+  rctx.fillStyle='#000';rctx.fillRect(0,0,RW,RH);
+  if(!(await recStartWC())&&!recStartMR()){toast('RECORDING NOT SUPPORTED');recBusy=false;return}
+  recT0=performance.now();recOn=true;toast('REC STARTED');
+ }catch(e){toast('REC FAILED')}
+ recBusy=false;
+}
+function recEncode(now){   // called once per drawn frame while recording (WebCodecs path)
+ const E=recEnc;if(!E||E.err)return;
+ if(now-recT0>REC_MAX){toast('10 MIN LIMIT, SAVING');stopRec();return}
+ if(E.enc.encodeQueueSize>5)return;   // encoder is behind: skip this frame; the timestamps keep the video at real speed
+ const ts=Math.max(Math.round((now-recT0)*1000),E.last+1000),kf=!E.n||ts-E.key>=2e6;E.last=ts;if(kf)E.key=ts;   // microseconds since REC STARTED
+ const f=new VideoFrame(rc,{timestamp:ts});
+ try{E.enc.encode(f,{keyFrame:kf});E.n++}catch(e){E.err=e}
+ f.close();
+}
+async function stopRec(){
+ if(!recOn)return;
+ recOn=false;recBusy=true;recDur=performance.now()-recT0;toast('SAVING…');
+ try{
+  if(!recEnc){rec.stop();return}   // MediaRecorder fallback: its onstop saves the file and clears recBusy
+  const E=recEnc;recEnc=null;
+  try{await E.enc.flush()}catch(e){}
+  try{E.enc.close()}catch(e){}
+  if(!E.n)toast('NOTHING RECORDED');
+  else{E.muxer.finalize();recSave(new Blob([E.target.buffer],{type:'video/mp4'}),'mp4')}
+ }catch(e){toast('SAVE FAILED')}
+ recBusy=false;
+}
+function recSave(blob,ext){
+ const url=URL.createObjectURL(blob),a=document.createElement('a'),d=new Date();
+ a.href=url;a.download=`opticsvr-${d.getFullYear()}${p2(d.getMonth()+1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}.${ext}`;
+ document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),6e4);toast('RECORDING SAVED');
+}
 let inRec=false;
 function recFrame(now){
  // re-render a single eye at 16:9 into the record canvas, then restore display state
@@ -354,6 +410,7 @@ function recFrame(now){
  if(comp.on&&comp.T)compRender('rec',RW,RH);
  drawEye(0,RW,RH,0,now);
  inRec=false;ctx=sv.ctx;P=sv.P;items=sv.items;BN=sv.BN;EW=sv.EW;EH=sv.EH;hover=sv.hover;cur.x=sv.cx;cur.y=sv.cy;aim.x=sv.ax;aim.y=sv.ay;
+ if(recOn)recEncode(now);
 }
 
 // ---------- companion (three.js, loaded only when summoned) ----------
@@ -363,19 +420,35 @@ const COMP={url:'companion.glb',height:1.7,flip:false,hfov:60,eye:1.5,stride:2.2
 const comp={on:false,st:'',T:null,real:false,mode:'wander',views:{},pos:{x:0,z:-2.5},yaw:0,tgt:null,wait:0,moving:false,faceUntil:0,actUntil:0,say:'',sayUntil:0,gaze:0,cool:0,last:0,tm:0,acts:{},playing:null,mixer:null,ph:null,
  cx:0,cz:0,tx:0,tz:0,sd:1,base:0,dy:0,auto:true,raw:0,contact:0,gs:null,gt:0,scool:{},act:'wave',bn:null,pw:0,pk:null,pb:null,ly:0,lp:0,_e:null,_q:null,vx:0,vz:0,hv:0,v:0,yv:0,mv:false,nearF:false,stomp:0,dis:1,dying:false,U:null,sh:null,cud:0,cb:.45,cax:0,caz:0,topY:.3,swap:null,model:null,my0:0};
 
+// ---------- headpats: hold an open hand over her head and move it (up/down = pats, side to side = strokes) ----------
+// The hand is tested against a zone round her Head bone, tracked in 3D, so it follows her when she walks, bows or lies down.
+// r = zone size (m) | lift = zone centre above the Head bone (m) | beat = hand travel (in zone radii) that one pat needs | gapMs = min time between pats
+// hold = seconds over her head before it counts as contact | leave = seconds away before the session ends | rise = happiness gained per pat
+// rest = happiness per second for a resting hand (up to 30%) | fall = happiness lost per second once you stop | heart = colour of the floating hearts
+const PATC={r:.21,lift:.11,beat:.3,gapMs:170,hold:.25,leave:.8,rise:.07,rest:.03,fall:.04,heart:'#ff8fb3'};
+const PAT_LINES={
+ start:['oh?','eh? what are you doing','h-hey','hm?'],
+ low:['u-um...','okay... that is fine','hehe, you are patting me'],
+ mid:['mm, that feels nice','hehe','keep going',"you're good at this"],
+ high:["mmm... don't stop",'i could stay like this','so warm...','more, please'],
+ end:['that was nice','thanks for the pats','hehe, again later?'],
+ endHigh:['...again? please?','that was really nice',"you're too sweet"]};
+const pat={en:true,zone:false,on:false,near:false,t:0,out:0,n:0,love:0,w:0,bump:0,gap:0,sayT:0,ax:{dir:0,ex:0},ay:{dir:0,ex:0},hearts:[]};
+function patReset(){pat.zone=pat.on=pat.near=false;pat.t=pat.out=pat.n=pat.love=pat.w=pat.bump=0;pat.hearts.length=0}
+
 // ---------- saved settings (this browser only: localStorage) ----------
-const SKEY='ovr-settings3',OLDKEYS=['ovr-settings2','ovr-settings'],DEF={depth:0,uiBack:.012,panelA:.84,tint:false,zoom:2,uiScale:.55,uiSide:1,split:true,sd:1,auto:true,base:0,cb:COMP.cuddle.eye,mode:'wander'};
+const SKEY='ovr-settings3',OLDKEYS=['ovr-settings2','ovr-settings'],DEF={depth:0,uiBack:.012,panelA:.84,tint:false,zoom:2,uiScale:.55,uiSide:1,split:true,sd:1,auto:true,base:0,cb:COMP.cuddle.eye,mode:'wander',pat:true};
 const num=(v,lo,hi,d)=>typeof v==='number'&&isFinite(v)?Math.max(lo,Math.min(hi,v)):d;
 function applySettings(o){
  depth=num(o.depth,-.02,.04,DEF.depth);panelA=num(o.panelA,.4,1,DEF.panelA);tint=!!o.tint;zoom=num(o.zoom,1,8,DEF.zoom);
  uiBack=num(o.uiBack,-.01,.04,DEF.uiBack);uiScale=num(o.uiScale,.4,1,DEF.uiScale);uiSide=[0,1,2].includes(o.uiSide)?o.uiSide:DEF.uiSide;split=o.split!==false;
- comp.sd=o.sd===-1?-1:1;comp.auto=o.auto!==false;comp.base=num(o.base,COMP.minH,COMP.maxH,0);comp.cb=num(o.cb,COMP.cuddle.min,COMP.cuddle.max,DEF.cb);comp.mode=o.mode==='stay'?'stay':'wander';
+ comp.sd=o.sd===-1?-1:1;comp.auto=o.auto!==false;comp.base=num(o.base,COMP.minH,COMP.maxH,0);comp.cb=num(o.cb,COMP.cuddle.min,COMP.cuddle.max,DEF.cb);comp.mode=o.mode==='stay'?'stay':'wander';pat.en=o.pat!==false;
  const c=$('splitChk');if(c)c.checked=split;
 }
 let _sv='',_svT=0;
 function saveSettings(now,force){
  if(!force&&now<_svT)return;_svT=now+1000;
- const j=JSON.stringify({depth,uiBack,panelA,tint,zoom,uiScale,uiSide,split,sd:comp.sd,auto:comp.auto,base:comp.base,cb:comp.cb,mode:comp.mode==='stay'?'stay':'wander'});
+ const j=JSON.stringify({depth,uiBack,panelA,tint,zoom,uiScale,uiSide,split,sd:comp.sd,auto:comp.auto,base:comp.base,cb:comp.cb,mode:comp.mode==='stay'?'stay':'wander',pat:pat.en});
  if(j!==_sv){_sv=j;try{localStorage.setItem(SKEY,j)}catch(e){}}
 }
 function resetSettings(){applySettings(DEF);toast('SETTINGS RESET')}
@@ -399,7 +472,7 @@ const POSE={
  shy:{Head:[.22,-.4,.1],Neck:[.1,-.15,0],Chest:[.05,0,0],RightUpperArm:[-1.5,.3,.8],RightLowerArm:[-2,.6,0]},
  giggle:{Head:[.1,0,0],RightUpperArm:[-1.6,.3,.9],RightLowerArm:[-1.8,.6,0]},
  happy:{Head:[-.15,0,0],Chest:[-.1,0,0],LeftUpperArm:[0,0,2.5],RightUpperArm:[0,0,-2.5],LeftLowerArm:[0,0,.2],RightLowerArm:[0,0,-.2]}};
-const POSEBONES=['Head','Neck','Chest','Spine','LeftUpperArm','LeftLowerArm','RightUpperArm','RightLowerArm'];
+const POSEBONES=['Head','Neck','Chest','Spine','LeftUpperArm','LeftLowerArm','RightUpperArm','RightLowerArm','Hair_Back_1','Hair_Back_2','Hair_Back_3'];
 // undo last frame's pose before the animation mixer runs (so bones the clip doesn't animate don't accumulate)
 function compPoseRestore(){if(!comp.pb)return;for(const n in comp.pb){const e=comp.pb[n];e.b.quaternion.copy(e.pre)}}
 function compPoseApply(dt,acting){
@@ -411,8 +484,14 @@ function compPoseApply(dt,acting){
  const dist=Math.hypot(comp.cx-p.x,comp.cz-p.z),elev=Math.atan2(COMP.eye+comp.dy-COMP.height*.93,Math.max(.3,dist)),k=Math.min(1,dt*5);
  const fw=Math.max(0,Math.min(1,(2.2-Math.abs(a))/.6)),fd=Math.min(1,dist/.6);comp.ly+=(Math.max(-1,Math.min(1,a))*.75*fw*fd*COMP.look-comp.ly)*k;
  comp.lp+=(Math.max(-.45,Math.min(.45,-elev))*COMP.look-comp.lp)*k;
- const d={},add=(n,x,y,z)=>{const e=d[n]||(d[n]=[0,0,0]);e[0]+=x;e[1]+=y;e[2]+=z},lk=comp.cud?0:1-comp.pw,w=comp.pw;
+ const d={},add=(n,x,y,z)=>{const e=d[n]||(d[n]=[0,0,0]);e[0]+=x;e[1]+=y;e[2]+=z},lk=(comp.cud?0:1-comp.pw)*(1-pat.w*.85),w=comp.pw;
  add('Head',comp.lp*.6*lk,comp.ly*.6*lk,0);add('Neck',comp.lp*.4*lk,comp.ly*.4*lk,0);
+ const pw=pat.w;   // headpat: head bows into your hand, bobs on every pat, hair swings
+ if(pw>.01){const b=pat.bump,sn=Math.sin(comp.tm*2.4);
+  const k0=comp.acts.headpat?0:1;   // a real Headpat clip already holds the bow and sway: then only the per-pat bob and happiness lean are added
+  add('Head',(.2+.1*pat.love)*pw*k0+.1*b+.04*pat.love*pw*(1-k0),Math.sin(comp.tm*1.3)*.06*pw*k0,(sn*.05*pw+.04*pat.love*pw)*k0);
+  add('Neck',.08*pw*k0+.05*b,0,0);add('Chest',.03*pw*k0+.02*b,0,0);
+  add('Hair_Back_1',-.1*b,0,Math.sin(comp.tm*11)*.05*b);add('Hair_Back_2',-.14*b,0,Math.sin(comp.tm*11+.8)*.07*b);add('Hair_Back_3',-.18*b,0,Math.sin(comp.tm*11+1.6)*.09*b)}
  const P=comp.acts[comp.pk]?null:POSE[comp.pk];   // real clip for this reaction -> no procedural pose on top
  if(P&&w>.01){for(const n in P)add(n,P[n][0]*w,P[n][1]*w,P[n][2]*w);
   if(comp.pk==='giggle'){add('Chest',0,0,Math.sin(comp.tm*14)*.05*w);add('Spine',Math.sin(comp.tm*14+1)*.03*w,0,0);add('Head',0,0,Math.sin(comp.tm*9)*.1*w)}}
@@ -423,7 +502,7 @@ function compSpotAt(v,x,y){let best=null,bd=9;if(!v||!v.sp)return null;for(const
 // hand gestures: wave (open hand moving side to side, 3 reversals in ~1.3 s, with her in view) and thumbs up (hold ~0.5 s)
 const wv={ex:null,dir:0,rev:[],tu:0,cool:0};
 function compGestures(now,dt,vis,pr){
- if(!vis||(fist&&!thumb)||pinch){wv.rev.length=0;wv.dir=0;wv.ex=null;wv.tu=0;return}
+ if(!vis||(fist&&!thumb)||pinch||pat.zone){wv.rev.length=0;wv.dir=0;wv.ex=null;wv.tu=0;return}
  if(thumb){wv.tu+=dt;if(wv.tu>.5&&now>wv.cool){compReact(now,R.thumb);wv.cool=now+3000;wv.tu=0}wv.rev.length=0;wv.dir=0;wv.ex=null;return}
  wv.tu=0;const x=hand[9].x;if(wv.ex==null)wv.ex=x;
  if(!wv.dir){if(x>wv.ex+.05){wv.dir=1;wv.ex=x}else if(x<wv.ex-.05){wv.dir=-1;wv.ex=x}else wv.ex+=(x-wv.ex)*.2}
@@ -530,7 +609,7 @@ async function compInit(){
   if(clips.length){
    comp.mixer=new T.AnimationMixer(model);const pick=re=>clips.find(k=>re.test(k.name)),mk=k=>k?comp.mixer.clipAction(k):null;
    comp.acts={idle:mk(pick(/idle|stand|breath|rest/i)||clips[0]),walk:mk(pick(/walk|run|move/i)),wave:mk(pick(/wave|hello|greet/i)),
-    giggle:mk(pick(/giggle|laugh/i)),shy:mk(pick(/shy|embarrass|blush/i)),happy:mk(pick(/happy|cheer|joy|celebrat/i)),stomp:mk(pick(/stomp$/i)),stompLoop:mk(pick(/stomp.*(loop|grind)|grind/i)),prone:mk(pick(/prone|lounge|cuddle/i))};
+    giggle:mk(pick(/giggle|laugh/i)),shy:mk(pick(/shy|embarrass|blush/i)),happy:mk(pick(/happy|cheer|joy|celebrat/i)),stomp:mk(pick(/stomp$/i)),stompLoop:mk(pick(/stomp.*(loop|grind)|grind/i)),prone:mk(pick(/prone|lounge|cuddle/i)),headpat:mk(pick(/head.?pat/i))};
    comp.mixer.addEventListener('finished',e=>{if(comp.stomp===2&&e.action===comp.acts.stomp)comp.stomp=comp.acts.stompLoop?3:0});   // missing clips stay null -> the procedural pose below is used instead
   }
   if(comp.real){comp.bn={};for(const q of SPOTS){const b=model.getObjectByName(q.bone);if(b)comp.bn[q.id]=b}
@@ -541,7 +620,7 @@ async function compInit(){
 }
 function compPlay(n){
  const a=comp.acts[n]||comp.acts.idle;if(!a||comp.playing===a)return;
- const T=comp.T,one=n!=='idle'&&n!=='walk'&&n!=='stompLoop'&&n!=='prone';
+ const T=comp.T,one=n!=='idle'&&n!=='walk'&&n!=='stompLoop'&&n!=='prone'&&n!=='headpat';
  a.reset();a.setLoop(one?T.LoopOnce:T.LoopRepeat,Infinity);a.clampWhenFinished=one;a.setEffectiveTimeScale(1);a.setEffectiveWeight(1);
  if(comp.playing)comp.playing.crossFadeTo(a,one?.3:.4,false);else a.fadeIn(.3);
  a.play();comp.playing=a;
@@ -550,7 +629,7 @@ function compToggle(){
  if(comp.on){comp.dying=comp.swap?true:!comp.dying;comp.swap=null;return}   // dissolve out; compFrame switches her off when it finishes
  compInit().then(ok=>{if(ok){
   comp.cx=comp.tx=0;comp.cz=comp.tz=0;comp.dy=0;mo.y=0;mo.v=0;comp.vx=comp.vz=comp.hv=comp.v=comp.yv=0;comp.nearF=false;comp.mv=false;mo.dr=0;mo.df=1;mo.streak=0;
-  const h=hShow*Math.PI/180;comp.pos={x:2.5*Math.sin(h),z:-2.5*Math.cos(h)};comp.tgt=null;comp.wait=1;comp.last=0;comp.dis=1;comp.dying=false;comp.stomp=0;comp.cud=0;comp.swap=null;if(comp.model)comp.model.position.y=comp.my0;comp.on=true}});
+  const h=hShow*Math.PI/180;comp.pos={x:2.5*Math.sin(h),z:-2.5*Math.cos(h)};comp.tgt=null;comp.wait=1;comp.last=0;comp.dis=1;comp.dying=false;comp.stomp=0;comp.cud=0;comp.swap=null;if(comp.model)comp.model.position.y=comp.my0;patReset();comp.on=true}});
 }
 
 // ---- cuddle: she lies down (Prone_Lounge clip) and you hover above her back. HIGHER / LOWER move you up and down over her.
@@ -616,6 +695,66 @@ function compRender(key,w,h){
  v.sp=SPOTS.map(q=>{const b=comp.bn&&comp.bn[q.id],w3=b?b.getWorldPosition(new T.Vector3()):new T.Vector3(p.x,q.f*COMP.height,p.z);
   const depth=-w3.clone().applyMatrix4(v.cam.matrixWorldInverse).z,n=w3.project(v.cam);
   return{id:q.id,ok:depth>.05,x:(n.x+1)/2*w,y:(1-n.y)/2*h,r:q.r*(h/2)/(Math.tan(v.cam.fov*Math.PI/360)*Math.max(.05,depth)),dw:q.dwell}});
+ {const hbn=comp.bn&&comp.bn.head,hq=hbn?hbn.getWorldPosition(new T.Vector3()):new T.Vector3(p.x,COMP.height*.95,p.z);if(hbn)hq.y+=PATC.lift;
+  const dp=-hq.clone().applyMatrix4(v.cam.matrixWorldInverse).z,hn=hq.project(v.cam);
+  v.hd={ok:dp>.15&&Math.abs(hn.x)<1.3&&Math.abs(hn.y)<1.3,x:(hn.x+1)/2*w,y:(1-hn.y)/2*h,r:Math.max(12,PATC.r*(h/2)/(Math.tan(v.cam.fov*Math.PI/360)*Math.max(.15,dp)))}}
+}
+// reversal detector (same idea as the wave gesture): true each time the hand turns round after travelling at least th pixels
+function patRev(a,v,th){
+ if(!a.dir){if(v>a.ex+th){a.dir=1;a.ex=v}else if(v<a.ex-th){a.dir=-1;a.ex=v}else a.ex+=(v-a.ex)*.2;return false}
+ if(a.dir>0){if(v>a.ex)a.ex=v;else if(a.ex-v>th){a.dir=-1;a.ex=v;return true}}
+ else{if(v<a.ex)a.ex=v;else if(v-a.ex>th){a.dir=1;a.ex=v;return true}}
+ return false;
+}
+function patSay(now,L){comp.say=L[(Math.random()*L.length)|0];comp.sayUntil=now+2600}
+function patBeat(now){
+ pat.n++;pat.bump=1;pat.love=Math.min(1,pat.love+PATC.rise);
+ try{navigator.vibrate&&navigator.vibrate(12)}catch(e){}
+ if(pat.love>.15&&Math.random()<.3+pat.love*.5&&pat.hearts.length<10)pat.hearts.push({a:now,ox:(Math.random()-.5)*1.5,s:.3+Math.random()*.25,ph:Math.random()*6.28});
+}
+function patEnd(now){
+ const was=pat.on&&pat.n>=2,hi=pat.love>.5;
+ pat.zone=pat.on=false;pat.t=pat.out=0;
+ if(was)compReact(now,{lines:hi?PAT_LINES.endHigh:PAT_LINES.end,act:hi?'shy':'happy'});   // real Shy / Happy clip when the pats stop
+ pat.n=0;
+}
+function compHeadpat(now,dt,ev,vis){
+ const hd=ev&&ev.hd;
+ pat.bump=Math.max(0,pat.bump-dt*5);pat.w+=((pat.on?1:0)-pat.w)*Math.min(1,dt*6);
+ pat.hearts=pat.hearts.filter(t=>now-t.a<1800);
+ if(!pat.on)pat.love=Math.max(0,pat.love-PATC.fall*dt);
+ if(comp.dying||comp.stomp||!pat.en){if(pat.zone||pat.on||pat.near){pat.zone=pat.on=pat.near=false;pat.t=pat.out=pat.n=0}return}
+ const can=vis&&hd&&hd.ok&&!fist&&!pinch&&!hover;   // open hand, not poking a button
+ let hx=0,hy=0,d=9;
+ if(can){let sx=0,sy=0;for(const i of [0,5,9,13,17]){const q=toView(hand[i],EW,EH);sx+=q.x;sy+=q.y}hx=sx/5;hy=sy/5;d=Math.hypot(hx-hd.x,hy-hd.y)/hd.r}   // palm centre vs her head zone
+ const inZ=can&&d<(pat.zone?1.5:1);
+ pat.near=can&&!inZ&&d<2.4;
+ if(inZ){
+  if(!pat.zone){pat.zone=true;pat.t=0;pat.out=0;pat.ax.dir=pat.ay.dir=0;pat.ax.ex=hx;pat.ay.ex=hy;pat.gap=0}
+  pat.t+=dt;pat.out=0;
+  const th=Math.max(8,hd.r*PATC.beat),bx=patRev(pat.ax,hx,th),by=patRev(pat.ay,hy,th);
+  if(!pat.on&&pat.t>PATC.hold){pat.on=true;pat.n=0;pat.sayT=now+3200;patSay(now,PAT_LINES.start)}
+  if(pat.on){
+   if((bx||by)&&now>pat.gap){pat.gap=now+PATC.gapMs;patBeat(now)}
+   if(pat.love<.3)pat.love=Math.min(.3,pat.love+PATC.rest*dt);
+   if(pat.n>0&&now>pat.sayT){pat.sayT=now+3600;patSay(now,pat.love<.25?PAT_LINES.low:pat.love<.6?PAT_LINES.mid:PAT_LINES.high)}
+   comp.faceUntil=Math.max(comp.faceUntil,now+500);   // she stops and faces you while you pat her
+  }
+ }else if(pat.zone){pat.out+=dt;if(pat.out>PATC.leave)patEnd(now)}
+}
+function heartPath(x,y,s){ctx.beginPath();ctx.moveTo(x,y+s*.45);ctx.bezierCurveTo(x-s*1.1,y-s*.1,x-s*.6,y-s*.85,x,y-s*.35);ctx.bezierCurveTo(x+s*.6,y-s*.85,x+s*1.1,y-s*.1,x,y+s*.45);ctx.fill()}
+function drawPat(v,now){
+ const hd=v.hd;if(!hd||!hd.ok||!comp.on||comp.dying)return;
+ ctx.save();ctx.lineCap='round';
+ if(pat.zone||pat.near){   // dashed ring = "pat here"; solid ring fills with her happiness once you are patting
+  ctx.lineWidth=2;ctx.strokeStyle=pat.zone?PATC.heart:'rgba(255,255,255,.4)';ctx.setLineDash(pat.zone?[]:[4,6]);
+  ctx.beginPath();ctx.arc(hd.x,hd.y,hd.r,0,7);ctx.stroke();ctx.setLineDash([]);
+  if(pat.zone){const f=pat.on?Math.max(.03,pat.love):Math.min(1,pat.t/PATC.hold);ctx.lineWidth=4;ctx.strokeStyle=pat.on?PATC.heart:'#fff';ctx.beginPath();ctx.arc(hd.x,hd.y,hd.r+6,-Math.PI/2,-Math.PI/2+f*Math.PI*2);ctx.stroke()}
+ }
+ ctx.fillStyle=PATC.heart;
+ for(const t of pat.hearts){const k=(now-t.a)/1800;if(k<0||k>1)continue;ctx.globalAlpha=Math.min(1,(1-k)*1.8);
+  heartPath(hd.x+t.ox*hd.r+Math.sin(k*6+t.ph)*hd.r*.12,hd.y-hd.r*(1.15+k*1.8),Math.max(5,hd.r*t.s*(1-.25*k)))}
+ ctx.restore();
 }
 const CUD_LINES=['mm, stay right there','hehe, so warm','this is nice','comfy?','mmm','dont go anywhere'];
 function compReact(now,sp){if(comp.stomp)return;const L=comp.cud?CUD_LINES:sp?sp.lines:LINES;comp.say=L[(Math.random()*L.length)|0];comp.sayUntil=now+2600;if(comp.cud)return;comp.faceUntil=now+3200;comp.act=sp?sp.act:'wave';comp.actUntil=now+2200}
@@ -667,7 +806,7 @@ function compFrame(now){
  comp.group.position.set(p.x,0,p.z);comp.group.rotation.y=comp.yaw;
  if(comp.stomp===1&&!comp.tgt&&comp.v<.05&&Math.abs(da)<.3)comp.stomp=comp.acts.stomp?2:0;
  const acting=now<comp.actUntil;
- if(comp.mixer){if(comp.acts.walk)comp.acts.walk.setEffectiveTimeScale(Math.max(.6,Math.min(1.25,comp.v/COMP.walkV)));const sn=comp.stomp===2?'stomp':comp.stomp===3?'stompLoop':null;compPlay(comp.cud&&comp.acts.prone?'prone':sn||(acting&&comp.acts[comp.act]?comp.act:comp.moving?'walk':'idle'));compPoseRestore();comp.mixer.update(dt);compPoseApply(dt,acting&&!sn)}
+ if(comp.mixer){if(comp.acts.walk)comp.acts.walk.setEffectiveTimeScale(Math.max(.6,Math.min(1.25,comp.v/COMP.walkV)));const sn=comp.stomp===2?'stomp':comp.stomp===3?'stompLoop':null;compPlay(comp.cud&&comp.acts.prone?'prone':sn||(pat.on&&comp.acts.headpat&&!comp.moving?'headpat':acting&&comp.acts[comp.act]?comp.act:comp.moving?'walk':'idle'));compPoseRestore();comp.mixer.update(dt);compPoseApply(dt,acting&&!sn)}
  else if(comp.ph){const u=comp.ph.userData,sw=comp.moving?Math.sin(comp.tm*8)*.6:0;
   u.legs[0].rotation.x=sw;u.legs[1].rotation.x=-sw;u.arms[0].rotation.x=-sw*.7;u.arms[1].rotation.x=acting&&(comp.act==='wave'||comp.act==='happy')?-2.6+Math.sin(comp.tm*10)*.3:sw*.7}
  else if(comp.inner){const mv=comp.moving,hop=acting?Math.abs(Math.sin((comp.actUntil-now)/2200*Math.PI*2))*.1:0;
@@ -680,21 +819,24 @@ function compFrame(now){
    if(a==='giggle'&&!comp.pb){y=Math.abs(Math.sin(comp.tm*14))*.03;rz=Math.sin(comp.tm*12)*.05}
    else if(a==='shy'&&!comp.pb){rx=.14;rz=.06}
    else if(a==='happy'&&!comp.acts.happy){y=Math.abs(Math.sin((comp.actUntil-now)/2200*Math.PI*3))*.12}}
+  if(pat.w>.02&&!comp.cud){y-=.008*pat.w+.012*pat.bump;rx+=(comp.acts.headpat?0:.05)*pat.w;rz+=Math.sin(comp.tm*2.4)*.012*pat.w}   // small squish / lean into the hand
   const i=comp.inner,k2=Math.min(1,dt*10);i.position.y+=(y-i.position.y)*k2;i.rotation.z+=(rz-i.rotation.z)*k2;i.rotation.x+=(rx-i.rotation.x)*k2}
  compRender('eye',EW,EH);
  const ev=comp.views.eye,pr=ev.pr,inR=(x,y)=>pr.ok&&Math.abs(x-pr.x)<pr.hw*1.2&&y>Math.min(pr.hy,pr.fy)-pr.hw*.6&&y<Math.max(pr.hy,pr.fy);
  const gs=compSpotAt(ev,EW/2,EH/2);   // which body spot is at the centre of your view
- if(gs){if(comp.gs!==gs.id){comp.gs=gs.id;comp.gt=0}comp.gt+=dt;
+ if(gs){if(comp.gs!==gs.id){comp.gs=gs.id;comp.gt=0}comp.gt=pat.zone?0:comp.gt+dt;
   if(comp.gt>gs.dw&&now>(comp.scool[gs.id]||0)){compReact(now,SPOTS.find(q=>q.id===gs.id));comp.scool[gs.id]=now+6000;comp.gt=0}}
  else{comp.gs=null;comp.gt=0}
- if(!gs&&inR(EW/2,EH/2)){comp.gaze+=dt;if(comp.gaze>1.3&&now>comp.cool){compReact(now);comp.cool=now+8000;comp.gaze=0}}else comp.gaze=0;
+ if(!gs&&!pat.zone&&inR(EW/2,EH/2)){comp.gaze+=dt;if(comp.gaze>1.3&&now>comp.cool){compReact(now);comp.cool=now+8000;comp.gaze=0}}else comp.gaze=0;
  const vis=hand&&now-lastSeen<400;
  if(vis&&pinch&&!wasPinch&&!hover){const ps=compSpotAt(ev,cur.x,cur.y);if(ps)compReact(now,SPOTS.find(q=>q.id===ps.id));else if(inR(cur.x,cur.y))compReact(now)}
+ compHeadpat(now,dt,ev,vis);
  compGestures(now,dt,vis,pr);
 }
 function drawComp(w,h,now){
  const v=comp.on&&comp.views[inRec?'rec':'eye'];if(!v)return;
  ctx.drawImage(v.r.domElement,0,0,w,h);
+ drawPat(v,now);
  if(comp.gs&&v.sp){const q=v.sp.find(z=>z.id===comp.gs);if(q&&q.ok){ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(q.x,q.y,Math.max(8,q.r*.6),-Math.PI/2,-Math.PI/2+Math.min(1,comp.gt/q.dw)*Math.PI*2);ctx.stroke()}}
  const pr=v.pr;ctx.textBaseline='middle';
  if(pr.ok&&pr.x>-20&&pr.x<w+20){
@@ -762,7 +904,7 @@ function drawApp(now,t,hh,mm){
   cp(P.x+P.w*.3,P.y+P.h*.24,P.w*.4,P.h*.09,8);ctx.fillStyle='rgba(0,240,255,.08)';ctx.fill();ctx.strokeStyle=CY;ctx.lineWidth=1.5;ctx.stroke();
   T(calc.d.slice(0,11),.69,.285,.065,GN,'right');
  }else if(app==='companion'){
-  T(comp.st||(comp.on?(comp.real?'ONLINE':'ONLINE (PLACEHOLDER, NO companion.glb)'):'OFFLINE'),.5,.555,.03,comp.on?GN:MG);
+  T(comp.st||(comp.on?(pat.on?`HEADPAT  HAPPY ${Math.round(pat.love*100)}%  x${pat.n}`:comp.real?'ONLINE':'ONLINE (PLACEHOLDER, NO companion.glb)'):'OFFLINE'),.5,.555,.03,comp.on?GN:MG);
   T(`${comp.cud?'ABOVE HER '+(COMP.eye+comp.dy-comp.topY).toFixed(2):'EYE '+(COMP.eye+comp.dy).toFixed(2)}m   CONTACT ${Math.round(comp.contact*100)}%`,.5,.978,.025,CY);
  }else if(app==='calls'){
   T(call.err||(call.on?'ONLINE':'CONNECTING…'),.5,.34,.05,call.on?GN:MG);
