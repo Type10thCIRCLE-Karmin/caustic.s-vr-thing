@@ -117,8 +117,19 @@ function layout(w,h){
     const gx=.3,bw=.1,bh=.105;
     rows.forEach((r,ri)=>r.forEach((k,ci)=>{if(k)B(k,gx+ci*bw,.36+ri*(bh+.006),bw-.006,bh,'+−×÷='.includes(k)?MG:CY,()=>press(k))}));
    }else if(app==='combat'){if(run)B('END',.8,.025,.17,.085,MG,()=>cb.s='done');else B(cb.s==='done'?'AGAIN':'START',.38,.76,.24,.12,GN,startCombat)}
+   else if(app==='companion'&&comp.mp>=0){
+    const per=7,np=Math.max(1,Math.ceil(comp.ml.length/per));comp.pg=Math.min(Math.max(0,comp.pg),np-1);
+    comp.ml.slice(comp.pg*per,comp.pg*per+per).forEach((n,i)=>{const o=comp.mo[n],on=!o||o.visible;B((on?'ON   ':'OFF  ')+n.replace(/^[A-Za-z]+ /,'').slice(0,26),.12,.14+i*.075,.76,.068,on?GN:MG,()=>compMeshSet(n,!(comp.mo[n]&&comp.mo[n].visible)))});
+    B('<',.12,.7,.16,.07,CY,()=>comp.pg=(comp.pg+np-1)%np);B('PAGE '+(comp.pg+1)+'/'+np,.3,.7,.4,.07,YL,()=>{});B('>',.72,.7,.16,.07,CY,()=>comp.pg=(comp.pg+1)%np);
+    B('ALL ON',.12,.8,.24,.07,GN,()=>compMeshAll(true));B('ALL OFF',.39,.8,.24,.07,MG,()=>compMeshAll(false));B('BACK',.66,.8,.22,.07,CY,()=>comp.mp=-1);
+   }
    else if(app==='companion'){
     const y0=.6,rh=.082,g=.09;
+    const cc=curC(),R=rx(cc);
+    B('<',.26,.14,.12,rh,CY,()=>compSelect(-1));B(cc.name+'  '+(comp.sel+1)+'/'+COMPANIONS.length,.4,.14,.34,rh,GN,()=>compSelect(1));B('>',.76,.14,.12,rh,CY,()=>compSelect(1));
+    if(R.outfits.length>1){B('<',.26,.24,.12,rh,CY,()=>compOutfit(-1));B('OUTFIT: '+R.outfits[oiOf(cc)][0],.4,.24,.34,rh,YL,()=>compOutfit(1));B('>',.76,.24,.12,rh,CY,()=>compOutfit(1))}
+    R.extras.slice(0,6).forEach(([k],i)=>{const on=!!(comp.ex[cc.id]||{})[k];B(k+(on?': ON':': OFF'),.12+(i%3)*.27,.34+((i/3)|0)*.09,.24,rh,on?GN:MG,()=>compExtra(k))});
+    B('MESHES',.12,curC().extras&&Object.keys(curC().extras).length>3?.515:.44,.24,.07,YL,()=>{if(!comp.real){toast('SUMMON HER FIRST');return}comp.ml=compMeshes();comp.pg=0;comp.mp=0});
     B(comp.on?'DISMISS':'SUMMON',.12,y0,.22,rh,comp.on?MG:GN,compToggle);B('COME HERE',.39,y0,.22,rh,CY,()=>compCmd('come'));B(comp.cud?'STOP CUDDLE':'CUDDLE',.66,y0,.22,rh,comp.cud?MG:CY,compCuddle);
     B('WANDER',.12,y0+g,.22,rh,comp.mode==='wander'?GN:CY,()=>compCmd('wander'));B('STAY',.39,y0+g,.22,rh,comp.mode==='stay'?GN:CY,()=>compCmd('stay'));B('STOMP',.66,y0+g,.22,rh,comp.mode==='stomp'?GN:CY,()=>compCmd('stomp'));
     B('HIGHER',.12,y0+2*g,.22,rh,CY,()=>compHeight(1));
@@ -417,7 +428,64 @@ function recFrame(now){
 // Put your model next to index.html as companion.glb. Tweak these if she looks too big/small, faces backwards, or drifts against the room.
 const COMP={url:'companion.glb',height:1.7,flip:false,hfov:60,eye:1.5,stride:2.2,minH:-1.4,maxH:1.5,minDist:.3,look:1,walkV:.65,stompDist:.9,dissolve:[.25,.85,1],cuddle:{eye:.45,min:.15,max:1.6,step:.1,back:.12}};   // cuddle: eye = default height above her back (m), min/max = HIGHER/LOWER range, step = per press, back = how far toward her hips you hover from mid-back   // dissolve = colour of the glowing edge while she appears / disappears
 
-const comp={on:false,st:'',T:null,real:false,mode:'wander',views:{},pos:{x:0,z:-2.5},yaw:0,tgt:null,wait:0,moving:false,faceUntil:0,actUntil:0,say:'',sayUntil:0,gaze:0,cool:0,last:0,tm:0,acts:{},playing:null,mixer:null,ph:null,
+// ---------- companion roster ----------
+// One entry per .glb (put the files next to index.html). Pick the companion with the < NAME > row in COMPANION.
+//  name   : label shown on the button               url   : model file
+//  height : metres tall (default 1.7)               flip  : true if the model faces backwards
+//  bones  : {Head:'yourHeadBone',Neck:..,Chest:..,Spine:..,LeftHand:..,RightHand:..,LeftFoot:..,RightFoot:..,LeftUpperArm:..,LeftLowerArm:..,RightUpperArm:..,RightLowerArm:..}
+//           only needed when your rig's bone names differ from the defaults (missing bones are simply skipped)
+//  base   : ['regex',..] mesh names that are always shown (body, head, hair ...)
+//  outfits: {'LABEL':['regex',..], ..} one outfit is worn at a time (OUTFIT < > row)
+//  extras : {'LABEL':['regex',..], ..} accessories you can switch on/off one by one
+//  Regexes match mesh names (case-insensitive). A mesh that matches any outfit/extra is hidden unless that outfit is chosen / extra is ON;
+//  meshes that match nothing are always shown. Several outfits may list the same mesh (shared shoes etc).
+const COMP_DEF={height:COMP.height,flip:COMP.flip};
+const COMPANIONS=[
+ {id:'default',name:'DEFAULT',url:COMP.url}
+ // ,{id:'second',name:'SECOND',url:'second.glb',height:1.6,bones:{Head:'head',Neck:'neck',Chest:'chest',Spine:'spine'},
+ //   base:['body','head','hair'],outfits:{'CASUAL':['shirt','jeans'],'DRESS':['dress']},extras:{'GLASSES':['glasses']}}
+];
+const curC=()=>COMPANIONS[comp.sel]||COMPANIONS[0];
+const _rxm=a=>(a||[]).map(x=>x instanceof RegExp?x:new RegExp(x,'i'));
+function rx(c){if(!c._rx)c._rx={base:_rxm(c.base),outfits:Object.entries(c.outfits||{}).map(([k,v])=>[k,_rxm(v)]),extras:Object.entries(c.extras||{}).map(([k,v])=>[k,_rxm(v)])};return c._rx}
+const oiOf=c=>{const n=rx(c).outfits.length;return n?Math.min(Math.max(0,comp.oi[c.id]|0),n-1):0};
+// show / hide the meshes of the chosen outfit + extras
+function compDress(){
+ const c=curC(),m=comp.model;if(!m||!comp.real)return;
+ const R=rx(c),oi=oiOf(c),ex=comp.ex[c.id]||{},hit=(a,n)=>a.some(r=>r.test(n));
+ m.traverse(o=>{
+  if(!o.name||!(o.isMesh||(o.isGroup&&o.children.some(k=>k.isMesh))))return;   // multi-part meshes load as a Group: the node name is on the group
+  const n=o.name;if(hit(R.base,n)){o.visible=true;return}
+  let ctl=false,show=false;
+  R.outfits.forEach(([k,a],i)=>{if(hit(a,n)){ctl=true;if(i===oi)show=true}});
+  R.extras.forEach(([k,a])=>{if(hit(a,n)){ctl=true;if(ex[k])show=true}});
+  o.visible=ctl?show:true});
+ const ov=comp.mh[c.id]||{};m.traverse(o=>{if(o.name&&o.name in ov&&(o.isMesh||o.isGroup))o.visible=!!ov[o.name]});
+}
+function compOutfit(d){const c=curC(),n=rx(c).outfits.length;if(n<2)return;comp.oi[c.id]=(oiOf(c)+d+n)%n;comp.mh[c.id]={};compDress();toast('OUTFIT: '+rx(c).outfits[comp.oi[c.id]][0])}
+function compExtra(k){const c=curC(),e=Object.assign({},comp.ex[c.id]);e[k]=!e[k];comp.ex[c.id]=e;comp.mh[c.id]={};compDress();toast(k+(e[k]?' ON':' OFF'))}
+// ---- manual per-mesh toggles (MESHES page) ----
+function compMeshes(){const m=comp.model,out=[];comp.mo={};if(!m||!comp.real)return out;
+ m.traverse(o=>{if(o.name&&(o.isMesh||(o.isGroup&&o.children.some(k=>k.isMesh)))&&!comp.mo[o.name]){comp.mo[o.name]=o;out.push(o.name)}});return out}
+function compMeshSet(n,v){const o=comp.mo[n];if(!o)return;o.visible=v;const id=curC().id;(comp.mh[id]=comp.mh[id]||{})[n]=v}
+function compMeshAll(v){comp.ml.forEach(n=>compMeshSet(n,v));toast(v?'ALL MESHES ON':'ALL MESHES OFF')}
+function compUnload(){
+ try{if(comp.cud)cuaStop()}catch(e){}
+ const m=comp.model;if(comp.inner&&comp.group)comp.group.remove(comp.inner);
+ if(m)m.traverse(o=>{if(o.geometry)o.geometry.dispose();const ms=o.material?(Array.isArray(o.material)?o.material:[o.material]):[];ms.forEach(x=>{for(const k in x){const v=x[k];if(v&&v.isTexture)v.dispose()}x.dispose()})});
+ Object.assign(comp,{mp:-1,ml:[],mo:{},on:false,dying:false,swap:null,cud:0,stomp:0,mixer:null,acts:{},playing:null,model:null,inner:null,bn:null,pb:null,ph:null,real:false,T:null,scene:null,group:null,sh:null,U:null,loaded:null,st:''});
+ patReset();
+}
+function compSelect(d){
+ const n=COMPANIONS.length;if(n<2){toast('ONLY ONE COMPANION');return}
+ if(comp.st==='LOADING…'){toast('STILL LOADING…');return}
+ const was=comp.on;comp.sel=(comp.sel+d+n)%n;toast('COMPANION: '+curC().name);
+ if(comp.T){compUnload();if(was)compToggle()}   // swap the model; if she was out, bring the new one in
+}
+function compSync(){if(comp.T&&comp.loaded!==curC().id){const was=comp.on;compUnload();if(was)compToggle()}}
+const compBone=n=>comp.model&&comp.model.getObjectByName((curC().bones&&curC().bones[n])||n);
+
+const comp={sel:0,mp:-1,pg:0,ml:[],mo:{},mh:{},oi:{},ex:{},loaded:null,on:false,st:'',T:null,real:false,mode:'wander',views:{},pos:{x:0,z:-2.5},yaw:0,tgt:null,wait:0,moving:false,faceUntil:0,actUntil:0,say:'',sayUntil:0,gaze:0,cool:0,last:0,tm:0,acts:{},playing:null,mixer:null,ph:null,
  cx:0,cz:0,tx:0,tz:0,sd:1,base:0,dy:0,auto:true,raw:0,contact:0,gs:null,gt:0,scool:{},act:'wave',bn:null,pw:0,pk:null,pb:null,ly:0,lp:0,_e:null,_q:null,vx:0,vz:0,hv:0,v:0,yv:0,mv:false,nearF:false,stomp:0,dis:1,dying:false,U:null,sh:null,cud:0,cb:.45,cax:0,caz:0,topY:.3,swap:null,model:null,my0:0};
 
 // ---------- headpats: hold an open hand over her head and move it (up/down = pats, side to side = strokes) ----------
@@ -437,21 +505,22 @@ const pat={en:true,zone:false,on:false,near:false,t:0,out:0,n:0,love:0,w:0,bump:
 function patReset(){pat.zone=pat.on=pat.near=false;pat.t=pat.out=pat.n=pat.love=pat.w=pat.bump=0;pat.hearts.length=0}
 
 // ---------- saved settings (this browser only: localStorage) ----------
-const SKEY='ovr-settings3',OLDKEYS=['ovr-settings2','ovr-settings'],DEF={depth:0,uiBack:.012,panelA:.84,tint:false,zoom:2,uiScale:.55,uiSide:1,split:true,sd:1,auto:true,base:0,cb:COMP.cuddle.eye,mode:'wander',pat:true};
+const SKEY='ovr-settings3',OLDKEYS=['ovr-settings2','ovr-settings'],DEF={depth:0,uiBack:.012,panelA:.84,tint:false,zoom:2,uiScale:.55,uiSide:1,split:true,sd:1,auto:true,base:0,cb:COMP.cuddle.eye,mode:'wander',pat:true,cmp:'default',oi:{},ex:{},mh:{}};
 const num=(v,lo,hi,d)=>typeof v==='number'&&isFinite(v)?Math.max(lo,Math.min(hi,v)):d;
 function applySettings(o){
  depth=num(o.depth,-.02,.04,DEF.depth);panelA=num(o.panelA,.4,1,DEF.panelA);tint=!!o.tint;zoom=num(o.zoom,1,8,DEF.zoom);
  uiBack=num(o.uiBack,-.01,.04,DEF.uiBack);uiScale=num(o.uiScale,.4,1,DEF.uiScale);uiSide=[0,1,2].includes(o.uiSide)?o.uiSide:DEF.uiSide;split=o.split!==false;
  comp.sd=o.sd===-1?-1:1;comp.auto=o.auto!==false;comp.base=num(o.base,COMP.minH,COMP.maxH,0);comp.cb=num(o.cb,COMP.cuddle.min,COMP.cuddle.max,DEF.cb);comp.mode=o.mode==='stay'?'stay':'wander';pat.en=o.pat!==false;
+ comp.sel=Math.max(0,COMPANIONS.findIndex(c=>c.id===o.cmp));comp.oi=o.oi&&typeof o.oi==='object'?o.oi:{};comp.ex=o.ex&&typeof o.ex==='object'?o.ex:{};comp.mh=o.mh&&typeof o.mh==='object'?o.mh:{};
  const c=$('splitChk');if(c)c.checked=split;
 }
 let _sv='',_svT=0;
 function saveSettings(now,force){
  if(!force&&now<_svT)return;_svT=now+1000;
- const j=JSON.stringify({depth,uiBack,panelA,tint,zoom,uiScale,uiSide,split,sd:comp.sd,auto:comp.auto,base:comp.base,cb:comp.cb,mode:comp.mode==='stay'?'stay':'wander',pat:pat.en});
+ const j=JSON.stringify({depth,uiBack,panelA,tint,zoom,uiScale,uiSide,split,sd:comp.sd,auto:comp.auto,base:comp.base,cb:comp.cb,mode:comp.mode==='stay'?'stay':'wander',pat:pat.en,cmp:curC().id,oi:comp.oi,ex:comp.ex,mh:comp.mh});
  if(j!==_sv){_sv=j;try{localStorage.setItem(SKEY,j)}catch(e){}}
 }
-function resetSettings(){applySettings(DEF);toast('SETTINGS RESET')}
+function resetSettings(){applySettings(DEF);compSync();compDress();toast('SETTINGS RESET')}
 try{const j=localStorage.getItem(SKEY);if(j){applySettings(JSON.parse(j));_sv=j}
  else for(const k of OLDKEYS){const o=localStorage.getItem(k);if(o){const q=JSON.parse(o);q.depth=DEF.depth;q.uiSide=DEF.uiSide;q.uiScale=DEF.uiScale;applySettings(q);break}}}catch(e){}   // older saves keep your other settings but get the new, smaller UI layout
 addEventListener('pagehide',()=>{if(started)saveSettings(0,true)});
@@ -578,11 +647,12 @@ async function compInit(){
  comp.st='LOADING…';
  try{
   const T=await import('three'),{GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
+  const C0=curC();COMP.height=C0.height||COMP_DEF.height;COMP.flip=C0.flip!=null?!!C0.flip:COMP_DEF.flip;
   const sc=new T.Scene(),g=new T.Group();
   sc.add(new T.HemisphereLight(0xffffff,0x556677,1.2));const dl=new T.DirectionalLight(0xffffff,1.5);dl.position.set(2,4,3);sc.add(dl);sc.add(g);
   const sh=new T.Mesh(new T.CircleGeometry(.45,24),new T.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.35,depthWrite:false}));sh.rotation.x=-Math.PI/2;sh.position.y=.01;g.add(sh);comp.sh=sh;
   let model,clips=[];
-  try{const r=await new GLTFLoader().loadAsync(COMP.url);model=r.scene;clips=r.animations||[];comp.real=true}
+  try{const r=await new GLTFLoader().loadAsync(C0.url);model=r.scene;clips=r.animations||[];comp.real=true}
   catch(e){model=compPlaceholder(T);comp.real=false;comp.ph=model}
   model.traverse(o=>{if(o.isMesh)o.frustumCulled=false});
   // --- digital dissolve in/out only (her normal materials are left untouched otherwise) ---
@@ -612,8 +682,9 @@ async function compInit(){
     giggle:mk(pick(/giggle|laugh/i)),shy:mk(pick(/shy|embarrass|blush/i)),happy:mk(pick(/happy|cheer|joy|celebrat/i)),stomp:mk(pick(/stomp$/i)),stompLoop:mk(pick(/stomp.*(loop|grind)|grind/i)),prone:mk(pick(/prone|lounge|cuddle/i)),headpat:mk(pick(/head.?pat/i))};
    comp.mixer.addEventListener('finished',e=>{if(comp.stomp===2&&e.action===comp.acts.stomp)comp.stomp=comp.acts.stompLoop?3:0});   // missing clips stay null -> the procedural pose below is used instead
   }
-  if(comp.real){comp.bn={};for(const q of SPOTS){const b=model.getObjectByName(q.bone);if(b)comp.bn[q.id]=b}
-   comp.pb={};for(const n of POSEBONES){const b=model.getObjectByName(n);if(b)comp.pb[n]={b,pre:b.quaternion.clone()}}comp._e=new T.Euler();comp._q=new T.Quaternion()}
+  if(comp.real){comp.bn={};for(const q of SPOTS){const b=model.getObjectByName((C0.bones&&C0.bones[q.bone])||q.bone);if(b)comp.bn[q.id]=b}
+   comp.pb={};for(const n of POSEBONES){const b=model.getObjectByName((C0.bones&&C0.bones[n])||n);if(b)comp.pb[n]={b,pre:b.quaternion.clone()}}comp._e=new T.Euler();comp._q=new T.Quaternion()}
+  comp.loaded=C0.id;compDress();
   comp.T=T;comp.scene=sc;comp.group=g;comp.st='';
   return true;
  }catch(e){comp.st='ERROR: '+String(e&&e.message||e).slice(0,40);return false}
@@ -650,7 +721,7 @@ function compCuddleOn(){
  comp.group.position.set(0,0,0);comp.model.position.y=comp.my0;comp.group.updateMatrixWorld(true);
  const bx=new T.Box3().setFromObject(comp.model,true);
  comp.model.position.y=comp.my0-bx.min.y;comp.group.updateMatrixWorld(true);
- const sw=new T.Vector3(),sb=comp.model.getObjectByName('Spine')||comp.model.getObjectByName('Chest');
+ const sw=new T.Vector3(),sb=compBone('Spine')||compBone('Chest');
  if(sb)sb.getWorldPosition(sw);
  let ty=0;const v=new T.Vector3();
  try{comp.model.traverse(o=>{if(!o.isSkinnedMesh)return;const pa=o.geometry.attributes.position;
@@ -945,7 +1016,7 @@ function drawApp(now,t,hh,mm){
   cp(P.x+P.w*.3,P.y+P.h*.24,P.w*.4,P.h*.09,8);ctx.fillStyle='rgba(0,240,255,.08)';ctx.fill();ctx.strokeStyle=CY;ctx.lineWidth=1.5;ctx.stroke();
   T(calc.d.slice(0,11),.69,.285,.065,GN,'right');
  }else if(app==='companion'){
-  T(comp.st||(comp.on?(pat.on?`HEADPAT  HAPPY ${Math.round(pat.love*100)}%  x${pat.n}`:comp.real?(comp.cud?`MOVE ${cua.e.toFixed(1)}  ${cua.lt}`:'ONLINE'):'ONLINE (PLACEHOLDER, NO companion.glb)'):'OFFLINE'),.5,.555,.03,comp.on?GN:MG);
+  T(comp.st||(comp.on?(pat.on?`HEADPAT  HAPPY ${Math.round(pat.love*100)}%  x${pat.n}`:comp.real?(comp.cud?`MOVE ${cua.e.toFixed(1)}  ${cua.lt}`:'ONLINE'):'ONLINE (PLACEHOLDER, NO '+curC().url+')'):'OFFLINE'),.5,.555,.03,comp.on?GN:MG);
   T(`${comp.cud?'ABOVE HER '+(COMP.eye+comp.dy-comp.topY).toFixed(2):'EYE '+(COMP.eye+comp.dy).toFixed(2)}m   CONTACT ${Math.round(comp.contact*100)}%`,.5,.978,.025,CY);
  }else if(app==='calls'){
   T(call.err||(call.on?'ONLINE':'CONNECTING…'),.5,.34,.05,call.on?GN:MG);
