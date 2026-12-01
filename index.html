@@ -442,6 +442,15 @@ const COMP={url:'companion.glb',height:1.7,flip:false,hfov:60,eye:1.5,stride:2.2
 const COMP_DEF={height:COMP.height,flip:COMP.flip};
 const COMPANIONS=[
  {id:'default',name:'DEFAULT',url:COMP.url}
+ ,{id:'arc',name:'ARC',url:'arcueid.glb',height:1.7,
+   bones:{Hips:'DEF-spine',Spine:'DEF-spine_001',Chest:'DEF-spine_002',Neck:'DEF-spine_004',Head:'DEF-spine_006',
+          LeftShoulder:'DEF-shoulder_L',RightShoulder:'DEF-shoulder_R',
+          LeftUpperArm:'DEF-upper_arm_L',RightUpperArm:'DEF-upper_arm_R',
+          LeftLowerArm:'DEF-forearm_L',RightLowerArm:'DEF-forearm_R',
+          LeftHand:'DEF-hand_L',RightHand:'DEF-hand_R',
+          LeftUpperLeg:'DEF-thigh_L',RightUpperLeg:'DEF-thigh_R',
+          LeftLowerLeg:'DEF-shin_L',RightLowerLeg:'DEF-shin_R',
+          LeftFoot:'DEF-foot_L',RightFoot:'DEF-foot_R',LeftToes:'DEF-toe_L',RightToes:'DEF-toe_R'}}
  // ,{id:'second',name:'SECOND',url:'second.glb',height:1.6,bones:{Head:'head',Neck:'neck',Chest:'chest',Spine:'spine'},
  //   base:['body','head','hair'],outfits:{'CASUAL':['shirt','jeans'],'DRESS':['dress']},extras:{'GLASSES':['glasses']}}
 ];
